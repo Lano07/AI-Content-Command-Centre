@@ -13,11 +13,14 @@ It never receives commands pushed from outside, and it never holds provider bill
   sentence timing, word timing and captions.
 - `handlers/ffmpeg.py` and `render.py` — the vertical Short renderer: motion, captions, loudness and the export
   checks.
-- `tools.py` and `process.py` — finding FFmpeg, the Kokoro environment and a caption font; running external
-  programs with cancellation.
+- `tools.py` and `process.py` — finding FFmpeg, the Kokoro environment, the Kaggle CLI and a caption font;
+  running external programs with cancellation.
+- `kaggle.py`, `handlers/kaggle.py` and `remote/sdxl_scenes.py` — image jobs on Kaggle's free GPUs: the worker
+  pushes a private notebook version, waits, and downloads the images (`remote/` holds the script that runs on
+  Kaggle; it is never imported here).
 
-Milestone 3 adds a folder transport (job bundles in a shared Google Drive folder) for Colab, using the same
-manifest and handlers. See `docs/cloud-workers.md`.
+Milestone 3 runs image jobs on Kaggle behind this worker (`docs/cloud-workers.md`, "Kaggle"). A folder transport
+for Colab (job bundles in a Google Drive folder) can follow with the same manifest.
 
 ```bash
 # Run the worker (the command centre must be running):

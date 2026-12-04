@@ -27,6 +27,8 @@ class JobContext:
     tools: ToolConfig = field(default_factory=ToolConfig)
     #: Downloaded input files by role, in the order the job lists them.
     inputs: dict[str, list[Path]] = field(default_factory=dict)
+    #: Extra measurements to report with the result (shown to the operator at review).
+    metrics: dict[str, Any] = field(default_factory=dict)
     cancel_event: threading.Event = field(default_factory=threading.Event)
     cancel_reason: str = ""
     _progress: float = 0.0

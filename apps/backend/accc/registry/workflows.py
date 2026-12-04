@@ -38,8 +38,8 @@ from accc.domain.files import MEDIA_TYPES
 from accc.registry import RegistryError, canonical_checksum
 
 #: Engines this version can run: the mock engine (M1), Kokoro narration and FFmpeg
-#: rendering on the local CPU (M2). "comfyui" arrives in M3.
-SUPPORTED_ENGINES = frozenset({"mock", "kokoro", "ffmpeg"})
+#: rendering on the local CPU (M2), and diffusers image models on a free cloud GPU (M3).
+SUPPORTED_ENGINES = frozenset({"mock", "kokoro", "ffmpeg", "diffusers"})
 
 MAX_RUNTIME_SECONDS = 12 * 3600
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024 * 1024
@@ -185,12 +185,23 @@ class ParameterError(ValueError):
         self.problems = problems
 
 
+def _is_list(definition: Any) -> bool:
+    kind = definition.get("type") if isinstance(definition, dict) else None
+    return kind == "array" or (isinstance(kind, list) and "array" in kind)
+
+
 def prepare_parameters(schema: dict[str, Any], parameters: dict[str, Any]) -> dict[str, Any]:
-    """Fill in top-level defaults, then validate against the workflow's JSON Schema."""
+    """Fill in top-level defaults, then validate against the workflow's JSON Schema.
+
+    A single text value for a list parameter counts as a one-item list, so a client can
+    send one scene without wrapping it in a JSON list.
+    """
     prepared = copy.deepcopy(parameters)
     for name, definition in (schema.get("properties") or {}).items():
         if name not in prepared and isinstance(definition, dict) and "default" in definition:
             prepared[name] = copy.deepcopy(definition["default"])
+        elif isinstance(prepared.get(name), str) and _is_list(definition):
+            prepared[name] = [prepared[name]]
     validator = Draft202012Validator(schema)
     problems = []
     for error in sorted(validator.iter_errors(prepared), key=lambda e: list(e.path)):

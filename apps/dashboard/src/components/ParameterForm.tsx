@@ -31,6 +31,13 @@ export function ParameterForm({
                 onChange={(e) => onChange(field.name, e.target.value)} />
             );
             break;
+          case "lines":
+            control = (
+              <textarea id={id} rows={5} value={value} required={field.required}
+                placeholder={`One per line${field.maxItems ? ` (up to ${field.maxItems})` : ""}`}
+                onChange={(e) => onChange(field.name, e.target.value)} />
+            );
+            break;
           case "integer":
           case "number":
             control = (

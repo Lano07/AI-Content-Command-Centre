@@ -52,12 +52,12 @@ kind = "cloud_notebook"
 execution = "remote"
 transport = "kaggle_api"
 cost_class = "free"
-integration_status = "planned"
-capabilities = ["image", "video", "audio"]
+integration_status = "available"
+capabilities = ["image"]
 source = "https://www.kaggle.com/docs/notebooks"
 verified_on = 2026-12-04
 quota_notes = "About 30 GPU hours per week (the number varies; see account settings), 12-hour sessions, T4 or P100. Phone verification is needed for GPU and internet access."
-notes = "Milestone 3 candidate for unattended batches driven by the official Kaggle API (no inbound connection to your PC)."
+notes = "Milestone 3: image jobs run as private, headless notebook versions pushed by the official Kaggle CLI (tools/kaggle); results are downloaded, so nothing connects to your PC. Needs your Kaggle sign-in and ACCC_KAGGLE_USERNAME."
 
 [[providers]]
 id = "colab-free"
@@ -159,11 +159,13 @@ notes = "Milestone 2. Code and weight licences not reviewed yet: check both befo
 id = "sdxl-base-1.0"
 name = "Stable Diffusion XL base 1.0"
 capability = "image"
+code_licence = "Apache-2.0 (diffusers 0.43)"
 weights_licence = "CreativeML Open RAIL++-M"
 commercial_use = "allowed"
 licence_url = "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0"
 verified_on = 2026-12-04
-notes = "Milestone 3 benchmark candidate. Commercial use allowed with use-based restrictions; record the code licence of the runner (ComfyUI or diffusers) when integrated."
+source_url = "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0"
+notes = "Milestone 3: the first cloud image model (public, ungated, 7.1 GB fp16 download per run), run with diffusers on a Kaggle T4. Commercial use allowed with the licence's use-based restrictions (no harmful or deceptive uses)."
 
 [[models]]
 id = "flux2-klein-4b"

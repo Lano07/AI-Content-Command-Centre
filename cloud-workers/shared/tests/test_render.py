@@ -206,7 +206,7 @@ def test_engines_report_what_is_missing(tmp_path: Path) -> None:
     assert engine_problems(config)["kokoro"] is None
     ready, skipped = ready_engines(None, config)
     assert ready == ["kokoro", "mock"]
-    assert set(skipped) == {"ffmpeg"}
+    assert set(skipped) == {"ffmpeg", "diffusers"}
     assert ready_engines(["mock", "comfyui"], config) == (["mock"], {"comfyui": "unknown engine"})
 
 

@@ -343,3 +343,38 @@ def test_unsafe_tool_downloads_are_refused(tmp_path: Path, change: tuple[str, st
     path.write_text(good + good, encoding="utf-8")
     with pytest.raises(RegistryError, match="defined twice"):
         load_tools_config(path)
+
+
+def test_milestone_3_workflow_is_registered() -> None:
+    specs = {w.spec.id: w.spec for w in load_workflows(REPO / "workflows", REPO)}
+    sdxl = specs["image.sdxl-scenes@1"]
+    assert (sdxl.engine, sdxl.model, sdxl.providers) == (
+        "diffusers",
+        "sdxl-base-1.0",
+        ["kaggle-free"],
+    )
+    config = sdxl.engine_config
+    assert config["model_repo"] == "stabilityai/stable-diffusion-xl-base-1.0"
+    assert "diffusers==0.43.0" in config["packages"]  # the version tested is pinned
+    assert config["accelerator"] == "NvidiaTeslaT4"
+    kaggle = load_provider_config(REPO / "config" / "providers.toml").provider("kaggle-free")
+    assert kaggle is not None
+    assert (kaggle.cost_class, kaggle.integration_status, kaggle.capabilities) == (
+        "free",
+        "available",
+        ["image"],
+    )
+
+
+def test_one_text_value_counts_as_a_one_item_list() -> None:
+    sdxl = next(
+        w.spec
+        for w in load_workflows(REPO / "workflows", REPO)
+        if w.spec.key == "image.sdxl-scenes"
+    )
+    one = prepare_parameters(sdxl.parameters, {"scenes": "a fox at dawn"})
+    assert one["scenes"] == ["a fox at dawn"]
+    several = prepare_parameters(sdxl.parameters, {"scenes": ["a fox", "snow"]})
+    assert several["scenes"] == ["a fox", "snow"]
+    with pytest.raises(ParameterError):
+        prepare_parameters(sdxl.parameters, {"scenes": ["x"] * 9})  # at most 8 scenes

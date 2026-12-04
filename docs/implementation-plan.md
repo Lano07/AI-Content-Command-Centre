@@ -1,7 +1,7 @@
 # Implementation plan
 
-Status: **Milestone 1 done** (merged; set up and run on the Acer under Windows 11). **Milestone 2 complete on its
-branch, waiting for your review.** Last updated 4 December 2026.
+Status: **Milestones 1 and 2 done** (merged; set up on the Acer under Windows 11). **Milestone 3 built on its
+branch, waiting for your review and a first run on your Kaggle account.** Last updated 4 December 2026.
 
 This plan turns the blueprint's eight roadmap phases into milestones that each end in something you can run and
 check. Every milestone keeps the same rules: zero additional spend, private-first publishing, VODPulseClips untouched,
@@ -108,7 +108,7 @@ Kaggle, PyTorch. They arrive with the milestone that needs them.
 
 ---
 
-## M2 — Local media tools (CPU only) — complete, in review
+## M2 — Local media tools (CPU only) — done
 
 ### What was built
 
@@ -151,13 +151,39 @@ A vertical MP4 with real Kokoro narration and captions, made entirely on the CPU
 `test_approved_media_renders_into_a_vertical_short`, and a browser run of the whole flow in the dashboard.
 Still to do on the Acer: `uv run accc tools install`, then one narration and one render.
 
-## M3 — First free cloud worker
+## M3 — First free cloud worker — built, in review
 
-- Folder transport for job bundles (Google Drive for Colab) and/or the Kaggle API runner.
-- Notebook rules: headless, finite batch, no tunnel, no secrets in cells, partner nodes disabled.
-- Image model benchmark on a free T4: SDXL vs FLUX.2 [klein] 4B; record runtime and memory in the provider matrix.
-- Workflow validator rejects ComfyUI partner/API nodes.
-- Acceptance: one image job completes on a free GPU and imports; an interrupted notebook recovers.
+### What was built
+
+- **Kaggle behind the local worker** (ADR-021). The worker on the Acer holds the job's lease and sends the work to
+  Kaggle as a new version of one private, headless notebook (`accc-scene-images`), using the official Kaggle CLI
+  in its own environment (`tools/kaggle`). It waits, downloads the results, and uses them only if they belong to
+  this job and attempt. No tunnel, nothing running on Kaggle between jobs.
+- **`image.sdxl-scenes` v1:** one SDXL image per scene (up to 8 per job), 768×1344 by default, run with
+  diffusers 0.43 in fp16 on a T4. The notebook keeps Kaggle's own torch and loads only `safetensors` weights.
+- **Benchmark built in:** every job records the GPU, peak GPU memory and seconds per image in its metrics, so your
+  first real run gives the T4 figures the plan asked for.
+- **Setup and safety:** `accc tools install kaggle`; your sign-in stays with the Kaggle CLI (ADR-023);
+  `ACCC_KAGGLE_USERNAME` in `.env`; guard rails stop Claude Code from reading your `.kaggle` folder or printing a
+  token.
+- **Dashboard:** list parameters (the scenes) are written one per line.
+
+### Changed from the plan (and why)
+
+- **diffusers instead of ComfyUI** for the first cloud model (ADR-022): fewer moving parts in a notebook. The check
+  that refuses ComfyUI's paid partner/API nodes arrives with the ComfyUI engine.
+- **Colab (folder transport) not built yet:** Kaggle can be driven unattended from the Acer, Colab cannot. Colab can
+  follow with the same manifest if you want it.
+- **SDXL vs FLUX.2 [klein] 4B benchmark: half done.** SDXL is integrated and measures itself on every run. FLUX.2
+  [klein] 4B (24 GB of files, made for bf16, which the T4 lacks) waits for a test on your account.
+
+### Acceptance check
+
+Tested here without a GPU: the notebook script ran for real with a tiny SDXL test model on the CPU
+(`test_the_remote_script_makes_images`), and the whole path — push, status, output, checks, import — ran through
+the real server, CLI and worker against a stand-in for the Kaggle CLI (`test_scene_images_come_back_from_kaggle`),
+including failures, an earlier run's output and cancellation. **Still to do with you:** sign in to Kaggle, then
+run one image job on a real T4 (about 30 GPU hours a week are free).
 
 ## M4 — AI entertainment Short pipeline
 
@@ -211,9 +237,9 @@ The Acer, from `accc doctor` (4 December 2026): Windows 11, 8 logical CPUs, 7.8 
 (gyan.dev full build), Node 26.14, Python 3.13.3. That is enough for M2: Kokoro uses well under 1 GB, and renders
 default to the `standard` quality preset (`draft` is faster if a render feels slow).
 
-## Open questions for you (none block M2)
+## Open questions for you
 
-1. Which free cloud accounts you already have (Google for Colab/Drive, Kaggle with phone verification, Hugging Face).
-   M3 needs one of them; connecting an account always waits for your go-ahead.
+1. Kaggle: your username, and whether your account is phone-verified (GPU and internet need it). M3's first real
+   run waits for this; connecting an account is always yours to do.
 2. Where VODPulseClips lives and in what form it outputs finished clips and metadata (affects M7 only).
 3. Channel names and whether any channel will be monetised (monetised channels get the stricter licence rule).

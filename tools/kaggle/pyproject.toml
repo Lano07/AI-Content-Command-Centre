@@ -1,0 +1,20 @@
+# Isolated environment for the official Kaggle command line (Milestone 3).
+#
+# The worker on your computer uses it to run image jobs on Kaggle's free GPUs: it pushes
+# a private notebook run, waits for it, and downloads the results. Nothing here ever
+# reads your Kaggle credential: the Kaggle CLI finds it itself (kaggle.json in your
+# .kaggle folder, or `kaggle auth login`).
+#
+# Licences (checked 4 December 2026): kaggle 2.2.5, Apache-2.0
+#   https://github.com/Kaggle/kaggle-api ; six, MIT.
+# kaggle 2.2.5 imports `six` without declaring it, so it is listed here explicitly.
+
+[project]
+name = "accc-tool-kaggle"
+version = "0.1.0"
+description = "Kaggle CLI for the AI Content Command Centre's cloud GPU worker"
+requires-python = ">=3.11,<3.14"
+dependencies = ["kaggle==2.2.5", "six>=1.16"]
+
+[tool.uv]
+package = false

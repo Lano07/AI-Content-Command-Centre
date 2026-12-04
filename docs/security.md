@@ -1,13 +1,14 @@
 # Security
 
 What the command centre protects, how, and where the protection stops. The decisions behind it are ADR-006,
-ADR-008, ADR-012 and ADR-013 in [`decisions.md`](decisions.md).
+ADR-008, ADR-012, ADR-013 and ADR-023 (Kaggle sign-in) in [`decisions.md`](decisions.md).
 
 ## What needs protecting
 
 1. **Your decisions.** Approvals are the gate in front of spending, publishing and deleting. Only you may open it.
-2. **Secrets.** The session key and the three role tokens in `.env`. Later milestones add OAuth tokens (YouTube)
-   and the Kaggle API token.
+2. **Secrets.** The session key and the three role tokens in `.env`. A later milestone adds OAuth tokens
+   (YouTube). Your Kaggle sign-in is not among them: it stays with the Kaggle CLI, and the command centre never
+   reads it (ADR-023).
 3. **Your computer and data.** The `data/` folder holds the database and every generated file.
 4. **The zero-spend rule.** No paid service may be called by mistake, by a person or by an agent.
 
@@ -30,6 +31,8 @@ ADR-008, ADR-012 and ADR-013 in [`decisions.md`](decisions.md).
 | A downloaded model file is replaced or damaged | `accc tools install` checks every file's size and SHA-256 against `config/tools.toml` and refuses a mismatch; a half-downloaded file is never kept. Tool environments are built only from the pinned versions in their `uv.lock`. |
 | An unreviewed file, or another project's file, slips into a video | Job inputs must be approved files of the same project. A worker downloads them only with its job's lease, and checks each file's size and SHA-256 before using it. |
 | A non-commercial image reaches a monetised channel inside a video | The licence rules are applied to the model behind every input file, at creation, approval and claim. |
+| Your Kaggle credentials leak | The command centre never reads or passes them: the Kaggle CLI finds its own sign-in. Claude Code may not read your `.kaggle` folder or run `kaggle auth print-access-token`, and must ask before any `kaggle ... auth` or `kernels delete` command. |
+| A Kaggle notebook exposes your work or holds a secret | Notebooks are pushed private, contain no secrets (the model and packages are public), and open no connection to your computer. Prompts and images do live in your private Kaggle notebook versions, on Kaggle's servers. |
 
 ## Secrets
 

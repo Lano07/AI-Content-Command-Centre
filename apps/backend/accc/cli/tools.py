@@ -3,10 +3,12 @@
     uv run accc tools check              # what is ready on this computer
     uv run accc tools check --verify     # also re-check model files against their SHA-256
     uv run accc tools install            # Kokoro: isolated environment + model files
+    uv run accc tools install kaggle     # the Kaggle CLI, for image jobs on Kaggle's free GPUs
 
-Installing needs no account and costs nothing: it creates tools/kokoro/.venv from the
-pinned versions in tools/kokoro/uv.lock and downloads the files listed in
-config/tools.toml, refusing any file whose checksum differs.
+Installing needs no account and costs nothing: it creates tools/<tool>/.venv from the
+pinned versions in tools/<tool>/uv.lock and downloads the files listed in
+config/tools.toml, refusing any file whose checksum differs. Signing in to Kaggle is a
+separate step that only you take (the Kaggle CLI's `auth login`).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
@@ -46,7 +49,15 @@ def tool_config(settings: Settings) -> ToolConfig:
         "ACCC_TOOLS_DIR": str(settings.tools_path),
         "ACCC_MODELS_DIR": str(settings.models_path),
     }
+    if settings.kaggle_username:
+        environ["ACCC_KAGGLE_USERNAME"] = settings.kaggle_username
     return ToolConfig.from_environment(environ)
+
+
+def kaggle_cli_path(settings: Settings) -> Path:
+    folder = "Scripts" if sys.platform == "win32" else "bin"
+    name = "kaggle.exe" if sys.platform == "win32" else "kaggle"
+    return settings.tools_path / "kaggle" / ".venv" / folder / name
 
 
 def sha256_file(path: Path) -> str:
@@ -115,7 +126,7 @@ def check(
     settings = _settings()
     tools = tool_config(settings)
     for engine, problem in engine_problems(tools).items():
-        typer.echo(f"[{'  OK' if problem is None else '  --'}] {engine:8} {problem or 'ready'}")
+        typer.echo(f"[{'  OK' if problem is None else '  --'}] {engine:10} {problem or 'ready'}")
     if tools.ffmpeg:
         version = ffmpeg_info(tools.ffmpeg).version
         label = ".".join(map(str, version)) if version else "development build"
@@ -131,34 +142,32 @@ def check(
         typer.echo(f"       model    {spec.file}: {state or present}")
 
 
-@tools_app.command("install")
-def install(
-    tool: Annotated[str, typer.Argument(help="The tool to install")] = "kokoro",
-) -> None:
-    """Create the isolated Kokoro environment and download its model files."""
-    if tool != "kokoro":
-        fail("only 'kokoro' can be installed in this version (FFmpeg comes from your system)")
-    settings = _settings()
-    try:
-        config = load_tools_config(settings.config_path / "tools.toml")
-    except RegistryError as error:
-        fail(str(error))
-    project = settings.tools_path / "kokoro"
+TOOLS = ("kokoro", "kaggle")
+
+
+def _sync_environment(settings: Settings, tool: str) -> None:
+    project = settings.tools_path / tool
     if not (project / "pyproject.toml").is_file():
         fail(f"{project} is missing: is this a complete copy of the repository?")
     uv = os.environ.get("UV") or shutil.which("uv")
     if not uv:
         fail("uv not found: install it first (Windows: winget install --id=astral-sh.uv -e)")
-
-    typer.echo("1/2  Creating the isolated Kokoro environment (tools/kokoro/.venv)...")
+    typer.echo(f"Creating the isolated {tool} environment (tools/{tool}/.venv)...")
     environment = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
     result = subprocess.run(  # noqa: S603 - uv's path comes from uv itself or PATH
         [uv, "sync", "--project", str(project), "--locked"], env=environment, check=False
     )
     if result.returncode != 0:
-        fail("uv could not create the Kokoro environment (see the messages above)")
+        fail(f"uv could not create the {tool} environment (see the messages above)")
 
-    typer.echo("2/2  Model files:")
+
+def _install_kokoro(settings: Settings) -> None:
+    try:
+        config = load_tools_config(settings.config_path / "tools.toml")
+    except RegistryError as error:
+        fail(str(error))
+    _sync_environment(settings, "kokoro")
+    typer.echo("Model files:")
     for spec in config.for_tool("kokoro"):
         destination = settings.models_path / spec.file
         if file_state(destination, spec, verify=True) is None:
@@ -173,11 +182,41 @@ def install(
         except (httpx2.HTTPError, OSError, ValueError) as error:
             fail(f"download failed: {error}")
         typer.echo(f"  {spec.file}: saved, checksum OK")
-
     problem = engine_problems(tool_config(settings))["kokoro"]
     if problem:
         fail(f"Kokoro is still not ready: {problem}")
+    typer.echo("Kokoro is ready. Next: switch on 'Local CPU worker' in the dashboard (Providers),")
+    typer.echo("then restart the worker: uv run accc worker")
+
+
+def _install_kaggle(settings: Settings) -> None:
+    _sync_environment(settings, "kaggle")
+    cli = kaggle_cli_path(settings)
     typer.echo("")
-    typer.echo("Kokoro is ready. Next:")
-    typer.echo("  1. In the dashboard, Providers: switch on 'Local CPU worker'.")
-    typer.echo("  2. Restart the worker: uv run accc worker")
+    typer.echo("The Kaggle CLI is installed. The next steps are yours (they connect your account):")
+    typer.echo("  1. On kaggle.com: sign in, and verify your phone number (Settings), which Kaggle")
+    typer.echo("     requires before notebooks may use a GPU and the internet.")
+    typer.echo(f"  2. Sign the CLI in to your account:  {cli} auth login")
+    typer.echo("  3. Add your Kaggle username to .env:  ACCC_KAGGLE_USERNAME=<your username>")
+    typer.echo("  4. In the dashboard, Providers: switch on 'Kaggle notebooks (free GPU quota)'.")
+    typer.echo("  5. Restart the worker: uv run accc worker")
+
+
+@tools_app.command("install")
+def install(
+    tools: Annotated[
+        list[str] | None, typer.Argument(help="Tools to install: kokoro (default), kaggle")
+    ] = None,
+) -> None:
+    """Create a tool's isolated environment (and download Kokoro's model files)."""
+    wanted = tools or ["kokoro"]
+    unknown = [t for t in wanted if t not in TOOLS]
+    if unknown:
+        choices = ", ".join(TOOLS)
+        fail(f"unknown tool {', '.join(unknown)}: choose from {choices} (FFmpeg is your own copy)")
+    settings = _settings()
+    for tool in wanted:
+        if tool == "kokoro":
+            _install_kokoro(settings)
+        else:
+            _install_kaggle(settings)

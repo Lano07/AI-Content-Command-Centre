@@ -1,0 +1,242 @@
+"""Milestone 3: image jobs on Kaggle's free GPUs, tested against a stand-in for the Kaggle CLI.
+
+A real run needs your Kaggle account, so these tests use ``fixtures/fake_kaggle.py``,
+which answers ``kaggle kernels push/status/output`` the way the real CLI does. The
+remote SDXL script itself is run for real by ``test_the_remote_script_makes_images``
+when ACCC_TEST_DIFFUSERS_PYTHON points at a Python with torch and diffusers.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from accc_worker.context import JobContext
+from accc_worker.errors import FatalJobError, JobCancelled, RetryableJobError
+from accc_worker.handlers.kaggle import TEMPLATE, build_job, scene_images
+from accc_worker.kaggle import kernel_metadata, parse_status, parse_version, render_script
+from accc_worker.protocol import JobManifest
+from accc_worker.tools import ToolConfig, engine_problems
+
+REPO = Path(__file__).resolve().parents[3]
+FAKE = Path(__file__).parent / "fixtures" / "fake_kaggle.py"
+WORKFLOW = json.loads((REPO / "workflows" / "image" / "sdxl-scenes.v1.json").read_text("utf-8"))
+
+
+def manifest(manifest_data, **params: Any) -> JobManifest:  # type: ignore[no-untyped-def]
+    data = manifest_data("image.sdxl-scenes", engine="diffusers")
+    data["provider_id"] = "kaggle-free"
+    data["workflow"]["engine_config"] = WORKFLOW["engine_config"]
+    data["parameters"] = {"scenes": ["a fox at dawn", "fresh snow"], **params}
+    data["outputs"] = WORKFLOW["outputs"]
+    return JobManifest.from_dict(data)
+
+
+@pytest.fixture
+def kaggle_ctx(manifest_data, tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
+    state = tmp_path / "kaggle-state"
+    state.mkdir()
+    monkeypatch.setenv("FAKE_KAGGLE_STATE", str(state))
+    monkeypatch.setenv("ACCC_KAGGLE_POLL_SECONDS", "0.01")
+    tools = ToolConfig(kaggle_command=(sys.executable, str(FAKE)), kaggle_username="tester")
+
+    def make(mode: str = "ok", **params: Any) -> JobContext:
+        monkeypatch.setenv("FAKE_KAGGLE_MODE", mode)
+        workdir = tmp_path / f"work-{mode}"
+        workdir.mkdir()
+        return JobContext(manifest=manifest(manifest_data, **params), workdir=workdir, tools=tools)
+
+    make.state = state  # type: ignore[attr-defined]
+    return make
+
+
+def fake_state(kaggle_ctx) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    return json.loads((kaggle_ctx.state / "state.json").read_text())  # type: ignore[no-any-return]
+
+
+# -- the pieces ------------------------------------------------------------------------------
+
+
+def test_the_notebook_is_private_headless_and_on_a_gpu() -> None:
+    meta = kernel_metadata("tester", "accc-scene-images", "NvidiaTeslaT4")
+    assert meta["id"] == "tester/accc-scene-images"
+    assert (meta["is_private"], meta["enable_gpu"], meta["enable_internet"]) == (
+        "true",
+        "true",
+        "true",
+    )
+    assert (meta["kernel_type"], meta["code_file"], meta["machine_shape"]) == (
+        "script",
+        "run.py",
+        "NvidiaTeslaT4",
+    )
+
+
+def test_the_job_is_embedded_in_the_script_safely() -> None:
+    job = {"job_id": "job_1", "attempt": 2, "prompts": ['quotes " and \\ and """ survive']}
+    script = render_script(TEMPLATE.read_text(encoding="utf-8"), job)
+    compile(script, "run.py", "exec")  # still valid Python
+    encoded = script.split('b64decode("', 1)[1].split('"', 1)[0]
+    assert json.loads(base64.b64decode(encoded)) == job
+    with pytest.raises(ValueError, match="exactly once"):
+        render_script("no placeholder here", job)
+
+
+@pytest.mark.parametrize(
+    ("printed", "status"),
+    [
+        ('u/k has status "KernelWorkerStatus.QUEUED"', "queued"),
+        ('u/k has status "KernelWorkerStatus.NEW_SCRIPT"', "queued"),
+        ('u/k has status "KernelWorkerStatus.RUNNING"', "running"),
+        ('u/k has status "KernelWorkerStatus.COMPLETE"', "complete"),
+        ('u/k has status "KernelWorkerStatus.ERROR"\nFailure message: "x"', "error"),
+        ('u/k has status "KernelWorkerStatus.CANCEL_ACKNOWLEDGED"', "cancelled"),
+        ('u/k has status "complete"', "complete"),
+        ("something else", "unknown"),
+    ],
+)
+def test_kaggle_statuses_are_read(printed: str, status: str) -> None:
+    assert parse_status(printed) == status
+
+
+def test_push_versions_are_read() -> None:
+    assert parse_version("Kernel version 12 successfully pushed.  Please check progress at x") == 12
+    assert parse_version("Kernel version successfully pushed.") is None
+
+
+def test_scene_prompts_share_the_style(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    job = build_job(kaggle_ctx(style="watercolour", size="1024x1024", seed=42))
+    assert job["prompts"] == ["a fox at dawn, watercolour", "fresh snow, watercolour"]
+    assert (job["width"], job["height"], job["seed"]) == (1024, 1024, 42)
+    assert (
+        job["model_repo"] == "stabilityai/stable-diffusion-xl-base-1.0" and job["variant"] == "fp16"
+    )
+    unstyled = build_job(kaggle_ctx("plain", style="", seed=None))
+    assert unstyled["prompts"] == ["a fox at dawn", "fresh snow"]
+    assert 0 <= unstyled["seed"] < 2**32  # a random seed is chosen and recorded
+
+
+def test_the_engine_needs_the_cli_and_a_username(tmp_path: Path) -> None:
+    assert "tools install kaggle" in str(engine_problems(ToolConfig())["diffusers"])
+    cli = ToolConfig(kaggle_command=("kaggle",))
+    assert "ACCC_KAGGLE_USERNAME" in str(engine_problems(cli)["diffusers"])
+    ready = ToolConfig(kaggle_command=("kaggle",), kaggle_username="tester")
+    assert engine_problems(ready)["diffusers"] is None
+    installed = ToolConfig(tools_dir=tmp_path)
+    assert installed.kaggle_cli is None
+    assert ToolConfig.from_environment({"ACCC_KAGGLE_USERNAME": "  me "}).kaggle_username == "me"
+
+
+# -- a whole job against the stand-in CLI ---------------------------------------------------------
+
+
+def test_a_job_runs_on_kaggle_and_returns_its_images(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = kaggle_ctx("ok", seed=5)
+    files = scene_images(ctx)
+    assert [(f.path.name, f.role, f.media_type) for f in files] == [
+        ("scene_01.png", "images", "image/png"),
+        ("scene_02.png", "images", "image/png"),
+    ]
+    assert [f.metadata["seed"] for f in files] == [5, 6]
+    assert files[0].metadata["kaggle_version"] == 7
+    pushed = fake_state(kaggle_ctx)
+    assert pushed["metadata"]["is_private"] == "true" and pushed["accelerator"] == "NvidiaTeslaT4"
+    assert pushed["job"]["job_id"] == ctx.manifest.job_id
+    assert ctx.metrics["gpu"] == "Tesla T4" and ctx.metrics["seconds_per_image"] == 14.2
+    assert "kaggle: queued" in ctx.log_tail() and "kaggle: running" in ctx.log_tail()
+
+
+def test_an_earlier_runs_output_is_never_used(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = kaggle_ctx("stale")
+    files = scene_images(ctx)
+    assert len(files) == 2
+    assert fake_state(kaggle_ctx)["outputs"] == 3  # two stale downloads were ignored
+
+
+@pytest.mark.parametrize(
+    ("mode", "error", "code"),
+    [
+        ("signed_out", FatalJobError, "kaggle_not_signed_in"),
+        ("push_error", FatalJobError, "kaggle_push_refused"),
+        ("remote_oom", FatalJobError, "kaggle_out_of_memory"),
+        ("remote_failed", RetryableJobError, "kaggle_run_failed"),
+        ("crash", RetryableJobError, "kaggle_run_failed"),
+    ],
+)
+def test_failures_are_explained(kaggle_ctx, mode: str, error: type, code: str) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(error) as info:
+        scene_images(kaggle_ctx(mode))
+    assert info.value.code == code
+
+
+def test_cancelling_stops_waiting_for_kaggle(kaggle_ctx, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("ACCC_KAGGLE_POLL_SECONDS", "5")
+    ctx = kaggle_ctx("ok")
+    threading.Timer(0.5, lambda: ctx.cancel("cancelled by the command centre")).start()
+    with pytest.raises(JobCancelled):
+        scene_images(ctx)
+
+
+def test_missing_setup_is_explained(manifest_data, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    for tools, words in (
+        (ToolConfig(), "tools install kaggle"),
+        (ToolConfig(kaggle_command=("kaggle",)), "ACCC_KAGGLE_USERNAME"),
+    ):
+        workdir = tmp_path / words.split()[0]
+        workdir.mkdir()
+        ctx = JobContext(manifest=manifest(manifest_data), workdir=workdir, tools=tools)
+        with pytest.raises(FatalJobError, match=words):
+            scene_images(ctx)
+
+
+# -- the script that runs on Kaggle, for real (optional) -------------------------------------------
+
+DIFFUSERS_PYTHON = os.environ.get("ACCC_TEST_DIFFUSERS_PYTHON")
+
+
+@pytest.mark.skipif(
+    not DIFFUSERS_PYTHON,
+    reason="set ACCC_TEST_DIFFUSERS_PYTHON to a Python with torch and diffusers",
+)
+def test_the_remote_script_makes_images(tmp_path: Path) -> None:
+    job = {
+        "job_id": "job_real",
+        "attempt": 1,
+        "model_repo": "hf-internal-testing/tiny-stable-diffusion-xl-pipe",  # a few MB, for CPUs
+        "variant": None,
+        "packages": [],
+        "require_gpu": False,
+        "use_safetensors": False,  # the tiny test model has only .bin weights
+        "prompts": ["a red fox at dawn", "fresh snow"],
+        "negative_prompt": "blurry",
+        "width": 64,
+        "height": 64,
+        "steps": 2,
+        "guidance": 5.0,
+        "seed": 3,
+    }
+    script = tmp_path / "run.py"
+    script.write_text(render_script(TEMPLATE.read_text(encoding="utf-8"), job), encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    result = subprocess.run(
+        [str(DIFFUSERS_PYTHON), str(script)],
+        env={**os.environ, "ACCC_OUTPUT_DIR": str(out)},
+        capture_output=True,
+        text=True,
+        timeout=900,
+        check=False,
+    )
+    report = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    assert result.returncode == 0, report
+    assert report["ok"] and report["files"] == ["scene_01.png", "scene_02.png"]
+    assert report["seed"] == 3 and report["versions"]["diffusers"]
+    assert (out / "scene_01.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

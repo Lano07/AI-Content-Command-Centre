@@ -93,7 +93,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 def _cmd_engines(_: argparse.Namespace) -> int:
     for engine, problem in engine_problems(ToolConfig.from_environment()).items():
-        print(f"{engine:8} {'ready' if problem is None else 'not ready: ' + problem}")
+        print(f"{engine:10} {'ready' if problem is None else 'not ready: ' + problem}")
     return 0
 
 

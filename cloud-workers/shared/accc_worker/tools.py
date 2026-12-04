@@ -9,6 +9,10 @@ Kokoro environment and model files; FFmpeg comes from your system (on Windows:
     ACCC_TOOLS_DIR              the repository's ``tools`` folder (holds ``kokoro/``)
     ACCC_MODELS_DIR             downloaded model files (default ``data/models``)
     ACCC_CAPTION_FONT           font file for burned-in captions (default: a bold system font)
+    ACCC_KAGGLE_USERNAME        your Kaggle username, for image jobs on Kaggle's free GPUs
+    ACCC_KAGGLE_CLI             the Kaggle CLI program (default: tools/kaggle/.venv)
+
+The Kaggle credential itself is never read here: the Kaggle CLI finds it on its own.
 """
 
 from __future__ import annotations
@@ -52,6 +56,9 @@ class ToolConfig:
     tools_dir: Path | None = None
     models_dir: Path | None = None
     caption_font: Path | None = None
+    kaggle_username: str | None = None
+    #: The command that runs the Kaggle CLI; by default the one in tools/kaggle/.venv.
+    kaggle_command: tuple[str, ...] | None = None
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None) -> ToolConfig:
@@ -65,6 +72,8 @@ class ToolConfig:
             if env.get("ACCC_MODELS_DIR")
             else None,
             caption_font=Path(font) if font else find_caption_font(env.get("WINDIR", "C:/Windows")),
+            kaggle_username=(env.get("ACCC_KAGGLE_USERNAME") or "").strip() or None,
+            kaggle_command=(env["ACCC_KAGGLE_CLI"],) if env.get("ACCC_KAGGLE_CLI") else None,
         )
 
     # -- Kokoro ----------------------------------------------------------------------
@@ -80,6 +89,18 @@ class ToolConfig:
         folder = "Scripts" if sys.platform == "win32" else "bin"
         name = "python.exe" if sys.platform == "win32" else "python"
         return self.kokoro_dir / ".venv" / folder / name
+
+    @property
+    def kaggle_cli(self) -> tuple[str, ...] | None:
+        """The Kaggle CLI command, or None when `accc tools install kaggle` has not run."""
+        if self.kaggle_command:
+            return self.kaggle_command
+        if self.tools_dir is None:
+            return None
+        folder = "Scripts" if sys.platform == "win32" else "bin"
+        name = "kaggle.exe" if sys.platform == "win32" else "kaggle"
+        path = self.tools_dir / "kaggle" / ".venv" / folder / name
+        return (str(path),) if path.is_file() else None
 
     @property
     def kokoro_model(self) -> Path | None:
@@ -181,4 +202,11 @@ def engine_problems(config: ToolConfig) -> dict[str, str | None]:
         problems["kokoro"] = "Kokoro model files missing: run `uv run accc tools install`"
     else:
         problems["kokoro"] = None
+
+    if config.kaggle_cli is None:
+        problems["diffusers"] = "Kaggle CLI not installed: run `uv run accc tools install kaggle`"
+    elif not config.kaggle_username:
+        problems["diffusers"] = "set ACCC_KAGGLE_USERNAME in .env to your Kaggle username"
+    else:
+        problems["diffusers"] = None
     return problems

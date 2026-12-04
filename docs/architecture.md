@@ -33,7 +33,8 @@ The system has two halves:
 - **Control plane**: everything that *decides*. The API, database, policy, approvals, dashboard and CLI run on
   the Acer and need no GPU.
 - **Compute plane**: the workers that *make* media. Today that is the worker on the Acer: placeholder media (mock),
-  narration with Kokoro and rendering with FFmpeg, all on the CPU. Free cloud notebooks follow in M3.
+  narration with Kokoro and rendering with FFmpeg on the CPU, and scene images with SDXL on Kaggle's free GPUs,
+  which the worker sends as private notebook runs and collects (M3).
 
 Two rules shape everything else:
 
@@ -149,7 +150,8 @@ Three kinds of job, each approved and reviewed by you:
 
 1. **Narration** (`voice.kokoro-narration`, provider `local-cpu`): your script becomes a narration WAV, SRT
    captions and word timings.
-2. **Scene images** (`mock.placeholder-image` for now; real images from a free GPU in M3).
+2. **Scene images** (`image.sdxl-scenes`, provider `kaggle-free`): one SDXL image per scene, made on a free Kaggle
+   GPU (or `mock.placeholder-image` for a quick test).
 3. **Render** (`editing.vertical-short`, provider `local-cpu`): takes the approved images, narration and captions as
    inputs and makes a checked 1080×1920 MP4 plus its check report.
 
@@ -208,6 +210,8 @@ which `uv run accc init` creates. Lists use JSON, for example `ACCC_ALLOWED_HOST
 | `ACCC_MODELS_DIR` | `<data>/models` | Where downloaded model files live. |
 | `ACCC_FFMPEG`, `ACCC_FFPROBE` | found on PATH | FFmpeg programs, read by the worker. |
 | `ACCC_CAPTION_FONT` | a bold system font | Font file for burned-in captions (Arial Bold on Windows), read by the worker. |
+| `ACCC_KAGGLE_USERNAME` | none | Your Kaggle username (not a secret), needed for image jobs on Kaggle. |
+| `ACCC_KAGGLE_CLI` | `tools/kaggle/.venv` | The Kaggle CLI program, read by the worker. |
 
 Less common: `ACCC_ENVIRONMENT` (`development`, `production` or `test`), `ACCC_DATABASE_URL` (SQLite only),
 `ACCC_CONFIG_DIR`, `ACCC_WORKFLOWS_DIR` and `ACCC_DASHBOARD_DIST`.
