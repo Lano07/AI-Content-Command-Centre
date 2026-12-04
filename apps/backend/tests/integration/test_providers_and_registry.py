@@ -38,8 +38,11 @@ def test_providers_show_what_the_policy_allows(operator) -> None:  # type: ignor
         "provider_paid",
         "provider_excluded",
     ]
-    kaggle = providers["kaggle-free"]
-    assert [r["code"] for r in kaggle["policy"]["reasons"]] == ["provider_not_integrated"]
+    colab = providers["colab-free"]
+    assert [r["code"] for r in colab["policy"]["reasons"]] == ["provider_not_integrated"]
+    kaggle = providers["kaggle-free"]  # integrated in Milestone 3: off until the operator says
+    assert kaggle["enabled"] is False
+    assert kaggle["policy"] == {"can_enable": True, "needs_approval": False, "reasons": []}
     assert [p for p in providers.values() if p["enabled"]] == [mock]
 
 

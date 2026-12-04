@@ -139,7 +139,7 @@ def test_paid_provider_is_refused(policy_flow) -> None:  # type: ignore[no-untyp
 
 
 def test_planned_provider_is_refused(policy_flow) -> None:  # type: ignore[no-untyped-def]
-    job = policy_flow.job("test.any-provider", provider_id="kaggle-free")
+    job = policy_flow.job("test.any-provider", provider_id="colab-free")
     assert reason_codes(job) == ["provider_not_integrated", "provider_disabled"]
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import socket
 from pathlib import Path
@@ -14,7 +15,7 @@ import typer
 from typer.testing import CliRunner
 
 from accc.cli import app
-from accc.cli.agent import _parse_inputs
+from accc.cli.agent import _parse_inputs, _parse_params
 from accc.cli.doctor import node_platform, typescript_binary_problem
 from accc.cli.tools import download, file_state, tool_config
 from accc.config import get_settings, load_settings
@@ -112,7 +113,8 @@ def cli_home(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_tools_check_reports_each_engine_and_model(cli_home: Path) -> None:
     result = runner.invoke(app, ["tools", "check"])
     assert result.exit_code == 0, result.output
-    assert "mock     ready" in result.output
+    assert re.search(r"\]\s+mock\s+ready", result.output)
+    assert re.search(r"\]\s+diffusers\s+", result.output)  # the Kaggle engine is listed too
     assert "kokoro" in result.output and "run `uv run accc tools install`" in result.output
     assert "kokoro/kokoro-v1.0.onnx: missing" in result.output
 
@@ -120,7 +122,7 @@ def test_tools_check_reports_each_engine_and_model(cli_home: Path) -> None:
 def test_tools_install_refuses_unknown_tools(cli_home: Path) -> None:
     result = runner.invoke(app, ["tools", "install", "comfyui"])
     assert result.exit_code != 0
-    assert "only 'kokoro'" in result.output
+    assert "unknown tool comfyui: choose from kokoro, kaggle" in result.output
 
 
 def test_a_missing_typescript_compiler_is_explained(tmp_path: Path) -> None:
@@ -138,3 +140,9 @@ def test_a_missing_typescript_compiler_is_explained(tmp_path: Path) -> None:
     native.parent.mkdir(parents=True)
     native.write_text("{}", encoding="utf-8")
     assert typescript_binary_problem(dashboard) is None
+
+
+def test_repeating_a_parameter_makes_a_list() -> None:
+    values = _parse_params(["scenes=a fox at dawn", "scenes=fresh snow", "seed=7"], None)
+    assert values == {"scenes": ["a fox at dawn", "fresh snow"], "seed": 7}
+    assert _parse_params(["scenes=only one"], None) == {"scenes": "only one"}

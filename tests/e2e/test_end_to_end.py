@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -106,6 +107,15 @@ def centre(tmp_path_factory: pytest.TempPathFactory) -> Iterator[CommandCentre]:
     shutil.copytree(REPO / "config", home / "config")
     shutil.copytree(REPO / "workflows", home / "workflows")
     shutil.copy(REPO / ".env.example", home / ".env.example")
+    # Remote providers expire 180 days after their facts were checked; keep the copy current.
+    registry = home / "config" / "providers.toml"
+    today = time.strftime("%Y-%m-%d")
+    registry.write_text(
+        re.sub(
+            r"(?m)^(verified_on = )\d{4}-\d{2}-\d{2}", rf"\g<1>{today}", registry.read_text("utf-8")
+        ),
+        encoding="utf-8",
+    )
     port = free_port()
     env = {
         k: v
@@ -367,3 +377,63 @@ def test_approved_media_renders_into_a_vertical_short(
     report = centre.operator.get(by_role["report"]["content_url"]).json()
     assert report["passed"], report
     assert report["inputs"]["images"] == 1
+
+
+def fake_kaggle_cli(folder: Path) -> Path:
+    """A launcher for the stand-in Kaggle CLI used by the worker tests."""
+    fake = REPO / "cloud-workers" / "shared" / "tests" / "fixtures" / "fake_kaggle.py"
+    if sys.platform == "win32":
+        launcher = folder / "fake-kaggle.cmd"
+        launcher.write_text(f'@"{sys.executable}" "{fake}" %*\r\n', encoding="utf-8")
+    else:
+        launcher = folder / "fake-kaggle"
+        launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n', encoding="utf-8")
+        launcher.chmod(0o755)
+    return launcher
+
+
+def test_scene_images_come_back_from_kaggle(
+    centre: CommandCentre, project: dict[str, Any], tmp_path: Path
+) -> None:
+    state = tmp_path / "kaggle-state"
+    state.mkdir()
+    env = {
+        **centre.env,
+        "ACCC_KAGGLE_USERNAME": "tester",
+        "ACCC_KAGGLE_CLI": str(fake_kaggle_cli(tmp_path)),
+        "ACCC_KAGGLE_POLL_SECONDS": "0.2",
+        "FAKE_KAGGLE_STATE": str(state),
+        "FAKE_KAGGLE_MODE": "ok",
+    }
+    switched = centre.operator.patch(
+        "/api/providers/kaggle-free", json={"enabled": True}, headers={"X-ACCC-CSRF": centre.csrf}
+    )
+    assert switched.status_code == 200, switched.text
+    job = centre.cli_json(
+        "jobs", "create", "--project", project["id"], "--workflow", "image.sdxl-scenes",
+        "-p", 'scenes=["a red fox at the treeline", "fresh snow at dawn"]', "-p", "seed=11",
+    )  # fmt: skip
+    assert job["status"] == "awaiting_approval", job
+    centre.approve(job["approval_id"])
+
+    worker = subprocess.run(
+        [sys.executable, "-m", "accc", "worker", "--exit-when-idle", "--poll-interval", "0.5"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert worker.returncode == 0, worker.stdout + worker.stderr
+    finished = centre.job(job["id"])
+    assert finished["status"] == "completed", finished
+    images = sorted(finished["assets"], key=lambda a: a["filename"])
+    assert [(a["filename"], a["role"], a["media_type"]) for a in images] == [
+        ("scene_01.png", "images", "image/png"),
+        ("scene_02.png", "images", "image/png"),
+    ]
+    assert [a["metadata"]["seed"] for a in images] == [11, 12]
+    assert finished["metrics"]["gpu"] == "Tesla T4"
+    pushed = json.loads((state / "state.json").read_text(encoding="utf-8"))
+    assert pushed["metadata"]["is_private"] == "true"  # the notebook on Kaggle is private
+    assert pushed["job"]["prompts"][0].startswith("a red fox at the treeline, ")

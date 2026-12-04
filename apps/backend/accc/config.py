@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     dashboard_dist: Path = Path("apps/dashboard/dist")
     tools_dir: Path = Path("tools")  # isolated tool environments (tools/kokoro)
     models_dir: Path | None = None  # downloaded model files; default <data>/models
+    kaggle_username: str | None = None  # your Kaggle username (not a secret) for cloud GPU jobs
 
     secret_key: SecretStr | None = None
     operator_token: SecretStr | None = None

@@ -111,10 +111,10 @@ def worker(
     server: Annotated[str | None, typer.Option(help="Command centre URL")] = None,
     providers: Annotated[
         str, typer.Option(help="Providers to take jobs for, comma-separated")
-    ] = "mock,local-cpu",
+    ] = "mock,local-cpu,kaggle-free",
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
-    """Run the worker: mock media, plus Kokoro and FFmpeg when they are installed."""
+    """Run the worker: mock media, plus Kokoro, FFmpeg and Kaggle when they are set up."""
     from accc.cli.client import default_server
     from accc_worker.cli import main as worker_main
 
@@ -126,6 +126,8 @@ def worker(
     # Where the isolated tool environments and model files are (see `accc tools`).
     os.environ["ACCC_TOOLS_DIR"] = str(settings.tools_path)
     os.environ["ACCC_MODELS_DIR"] = str(settings.models_path)
+    if settings.kaggle_username:
+        os.environ["ACCC_KAGGLE_USERNAME"] = settings.kaggle_username
     args = [
         *(["-v"] if verbose else []),
         "run",

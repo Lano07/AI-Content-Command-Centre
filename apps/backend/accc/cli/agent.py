@@ -77,14 +77,20 @@ def _parse_params(params: list[str], params_json: str | None) -> dict[str, Any]:
         if not isinstance(loaded, dict):
             fail("--params-json must be a JSON object", code=2)
         values.update(loaded)
+    seen: dict[str, list[Any]] = {}
     for item in params:
         key, sep, raw = item.partition("=")
         if not sep or not key:
             fail(f"--param must look like name=value, got '{item}'", code=2)
         try:
-            values[key] = json.loads(raw)  # numbers, true/false, null, "quoted text"
+            value = json.loads(raw)  # numbers, true/false, null, "quoted text"
         except json.JSONDecodeError:
-            values[key] = raw  # plain text
+            value = raw  # plain text
+        seen.setdefault(key, []).append(value)
+    for key, found in seen.items():
+        # Repeating a name makes a list, which avoids quoting JSON in PowerShell:
+        # -p scenes="a fox" -p scenes="fresh snow"
+        values[key] = found[0] if len(found) == 1 else found
     return values
 
 

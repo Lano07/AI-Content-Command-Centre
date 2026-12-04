@@ -12,6 +12,9 @@
       "Read(client_secret*.json)",
       "Read(credentials*.json)",
       "Read(token*.json)",
+      "Read(~/.kaggle/**)",
+      "Read(//**/.kaggle/**)",
+      "Bash(*print-access-token*)",
       "Edit(/data/**)",
       "Edit(//**/VODPulseClips/**)",
       "Edit(//**/vodpulseclips/**)"
@@ -22,6 +25,8 @@
       "Bash(*operator_token*)",
       "Bash(*secret_key*)",
       "Bash(*approvals/*/decision*)",
+      "Bash(*kaggle*auth*)",
+      "Bash(*kernels delete*)",
       "Bash(*VODPulseClips*)",
       "Bash(*vodpulseclips*)"
     ],

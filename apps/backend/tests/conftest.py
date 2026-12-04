@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -69,7 +70,21 @@ def home(tmp_path: Path) -> Path:
     root = tmp_path / "home"
     shutil.copytree(REPO / "config", root / "config")
     shutil.copytree(REPO / "workflows", root / "workflows")
+    refresh_verification_dates(root / "config" / "providers.toml")
     return root
+
+
+def refresh_verification_dates(path: Path) -> None:
+    """Pretend the real registry's facts were checked today.
+
+    Remote providers are refused 180 days after their check, which is right in real use but
+    would make these tests fail on a calendar date. Tests of that rule use their own entries.
+    """
+    today = datetime.now(UTC).date().isoformat()
+    text = re.sub(
+        r"(?m)^(verified_on = )\d{4}-\d{2}-\d{2}", rf"\g<1>{today}", path.read_text("utf-8")
+    )
+    path.write_text(text, encoding="utf-8")
 
 
 @pytest.fixture
@@ -475,7 +490,7 @@ capability = "image"
 commercial_use = "unknown"
 """
 
-ANY_PROVIDER = ["mock", "test-remote", "test-trial", "comfy-partner-nodes", "kaggle-free"]
+ANY_PROVIDER = ["mock", "test-remote", "test-trial", "comfy-partner-nodes", "colab-free"]
 
 
 def add_test_registry(home: Path) -> None:
