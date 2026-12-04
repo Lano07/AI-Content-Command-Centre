@@ -41,6 +41,8 @@
       "Bash(uv run accc assets list *)",
       "Bash(uv run accc providers *)",
       "Bash(uv run accc workflows *)",
+      "Bash(uv run accc tools check *)",
+      "Bash(uv run accc tools check)",
       "Bash(npm --prefix apps/dashboard run *)",
       "Bash(npm --prefix apps/dashboard test)"
     ]

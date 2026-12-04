@@ -7,7 +7,7 @@ this way: ADR-004 in [`decisions.md`](decisions.md).
 The worker runtime is the `accc-worker` package in `cloud-workers/shared/`. It uses only the Python standard
 library (Python 3.10+), so the same code can run on the Acer and later inside a free notebook.
 
-## Running the mock worker (Milestone 1)
+## Running the worker
 
 The command centre must be running (`uv run accc serve`). In a second terminal:
 
@@ -15,12 +15,21 @@ The command centre must be running (`uv run accc serve`). In a second terminal:
 uv run accc worker                     # keeps asking for work every 5 seconds; Ctrl+C stops it
 uv run accc worker --once              # one job, then exit
 uv run accc worker --exit-when-idle    # run until no job is waiting
+uv run accc-worker engines             # which engines can run on this computer, and why not
 uv run accc-worker selftest            # check the mock handlers without a server
 ```
 
 `accc worker` reads the worker token from `.env` and passes it to the worker through an environment variable, never
-the command line. It offers the `mock` provider and the `mock` engine, which make a placeholder PNG, a narration WAV
-and timed SRT captions with no GPU and no network.
+the command line. It takes jobs for the `mock` and `local-cpu` providers and offers only the engines that are
+ready on this computer:
+
+| Engine | Workflows | Needs |
+| :- | :- | :- |
+| `mock` | `mock.placeholder-image`, `mock.narration` | nothing: placeholder PNG, tone WAV and SRT, no GPU, no network |
+| `kokoro` | `voice.kokoro-narration` | `uv run accc tools install` (isolated environment + model files) |
+| `ffmpeg` | `editing.vertical-short` | FFmpeg with `drawtext`, `zoompan`, `loudnorm`, `ebur128`, `libx264` and `aac` (full builds have them; Windows: `winget install Gyan.FFmpeg`), and a bold font |
+
+An engine that is not ready is simply not offered, so its jobs wait in the queue instead of failing.
 
 ## The protocol, `accc.job/1`
 
@@ -31,6 +40,7 @@ worker                                          command centre
   |  <-- job manifest + lease token              (or 204: nothing is waiting)
   |
   |  POST .../heartbeat (running, 0%)       -->  claimed -> running, lease renewed
+  |  GET  .../inputs/<asset>  (if any)      -->  each input file; the worker checks size and SHA-256
   |      ...the handler works; a heartbeat every 15 s carries progress...
   |  <-- {cancel_requested: false}               (true if someone cancelled the job)
   |
@@ -55,7 +65,7 @@ What a worker receives when it claims a job:
 | `lease` | `token` (secret; send it back with every call), `expires_at`, `heartbeat_interval_seconds`. |
 | `workflow` | `id`, `key`, `version`, `engine`, `checksum` and `engine_config`. |
 | `parameters` | The job's parameters, already checked against the workflow's schema, with defaults filled in. |
-| `inputs` | Input files. Empty in Milestone 1; Milestone 2 adds downloads. |
+| `inputs` | Input files, in order: `role`, `asset_id`, `filename`, `media_type`, `size` and `sha256`. The worker downloads them into `inputs/` in its job folder and checks each one before the handler starts. |
 | `outputs` | The rules for the results: for each `role`, the allowed `media_types` and `min_count`/`max_count`. |
 | `limits` | `max_runtime_seconds` and `max_output_bytes`. |
 
@@ -108,7 +118,15 @@ Failure codes the runtime reports by itself:
 | `upload_failed` | The network failed during upload. | Yes |
 | `timeout` | The runtime limit was reached. | No |
 | `worker_interrupted` | The worker was stopped (Ctrl+C) during a job. | Yes |
+| `input_download_failed` | The network failed while downloading an input. | Yes |
+| `input_corrupted` | An input arrived with the wrong size or SHA-256. | Yes |
+| `input_unavailable` | The command centre refused an input download (for example a missing file). | No |
+| `tool_missing` | Kokoro or FFmpeg (or a caption font) is not installed. | No |
 | `transient_error`, `fatal_error` | Defaults for a handler's `RetryableJobError` and `FatalJobError`. Handlers can use their own codes. | Yes / No |
+
+The Milestone 2 handlers add their own codes: `empty_text` (narration), and `missing_inputs`, `too_long` (the
+narration is longer than the video's limit), `probe_failed` and `validation_failed` (the video failed a check) for
+the renderer. None of them is retried.
 
 ## Output checks
 
@@ -132,6 +150,20 @@ transport is used: a transport only has to implement `claim`, `heartbeat`, `uplo
 A notebook in the cloud cannot reach a PC behind a home router without a tunnel, and Colab's free tier forbids
 tunnels, so cloud notebooks exchange files instead of calling the API. The manifest format stays the same. How
 leases map onto a file exchange is designed in Milestone 3.
+
+## The local CPU engines (Milestone 2)
+
+**Kokoro narration.** The handler splits the script into sentences and runs `tools/kokoro/synthesize.py` with the
+Python of the isolated `tools/kokoro/.venv` environment. That script only turns each sentence into a WAV file. The
+handler joins the sentences with short pauses, measures where speech starts and stops in each one, estimates word
+times from phoneme lengths (anchored on the pauses after commas), groups the words into short captions, and returns
+`narration.wav`, `captions.srt` and `timings.json`. See ADR-017.
+
+**Vertical Short.** The handler measures the narration, brings it to the target loudness (raise the level, limit
+the peaks, measure again, correct), writes the FFmpeg filter graph to a file (scenes with slow zooms and pans,
+`drawtext` captions, audio padded to the video's length), renders, then checks the result with ffprobe and a
+second loudness measurement. It returns `video.mp4` and `report.json`, or fails with `validation_failed` and the
+list of failed checks. See ADR-018.
 
 ## Rules for cloud notebooks (Milestone 3)
 
@@ -171,6 +203,11 @@ def caption_file(ctx: JobContext) -> list[ProducedFile]:
     return [ProducedFile(path=path, role="captions", media_type="text/plain")]
 ```
 
+A handler that combines earlier results reads its downloaded inputs from `ctx.inputs` (paths by role, in the
+order the job lists them), finds external programs through `ctx.tools`, and runs them with
+`accc_worker.process.run_tool`, which streams their output, keeps the end of their error output for the log, and
+stops them promptly when the job is cancelled.
+
 Rules:
 
 - Write only inside `ctx.workdir`.
@@ -185,6 +222,6 @@ To make a handler runnable:
 1. Register it in `accc_worker/handlers/__init__.py` under its `(engine, workflow key)`.
 2. Add a workflow file, `workflows/<engine>/<name>.v1.json`, with its parameter schema, outputs, limits, providers
    and model ([`workflows/README.md`](../workflows/README.md)).
-3. If the engine is new, add it to `SUPPORTED_ENGINES` in `apps/backend/accc/registry/workflows.py`. Milestone 1
-   accepts only `mock`.
+3. If the engine is new, add it to `SUPPORTED_ENGINES` in `apps/backend/accc/registry/workflows.py` (today:
+   `mock`, `kokoro`, `ffmpeg`), and to `engine_problems` in `accc_worker/tools.py` if it needs an external tool.
 4. Add tests next to the existing ones in `cloud-workers/shared/tests/`.

@@ -4,10 +4,10 @@ A local control plane for making video content with AI, run by one person on a W
 Agents (Claude Code) and workers **request** work; you **approve** it in a dashboard. Only free tools and free
 tiers are used, and a policy in the code refuses anything paid.
 
-**Status: Milestone 1.** The whole workflow runs end to end with a mock worker that makes placeholder media
-(an image, a narration track and captions): channels, projects, job requests, approvals, the worker, review of the
-results and a full audit log. Real AI tools arrive in Milestone 2 (local CPU tools) and Milestone 3 (free cloud
-GPUs). See the [implementation plan](docs/implementation-plan.md).
+**Status: Milestone 2.** Real narration and real vertical videos, made on your laptop's CPU: Kokoro turns a script
+into natural English speech with timed captions, and FFmpeg renders scene images, narration and captions into a
+checked 1080×1920 Short. Every step waits for your approval and is recorded. Scene images are still placeholders
+until Milestone 3 (a free cloud GPU). See the [implementation plan](docs/implementation-plan.md).
 
 ## What you need
 
@@ -15,6 +15,7 @@ GPUs). See the [implementation plan](docs/implementation-plan.md).
 - [uv](https://docs.astral.sh/uv/), which also installs Python 3.13 for you.
 - Node.js 22.12 or newer, only to build the dashboard (26 LTS recommended).
 - Git.
+- FFmpeg, to render videos (Windows: `winget install Gyan.FFmpeg`).
 
 No GPU, no paid accounts and no API keys. Do **not** set `ANTHROPIC_API_KEY`: it would move Claude Code from your
 subscription to pay-per-token billing, and `accc doctor` fails if it is set.
@@ -27,16 +28,25 @@ subscription to pay-per-token billing, and `accc doctor` fails if it is set.
 winget install --id=astral-sh.uv -e
 winget install OpenJS.NodeJS.LTS
 winget install Git.Git
+winget install Gyan.FFmpeg
 # Open a new PowerShell window so the new tools are found, then:
 mkdir C:\dev; cd C:\dev
 git clone https://github.com/Lano07/AI-Content-Command-Centre.git
 cd AI-Content-Command-Centre
 uv sync
 uv run accc init
-npm --prefix apps/dashboard ci
-npm --prefix apps/dashboard run build
+npm.cmd --prefix apps/dashboard ci
+npm.cmd --prefix apps/dashboard run build
+uv run accc tools install
 uv run accc doctor
 ```
+
+- Use `npm.cmd`, not `npm`: PowerShell's default script policy blocks `npm`, and `npm.cmd` is the same program.
+- If the build stops with "Unable to resolve @typescript/typescript-win32-x64", npm skipped TypeScript's compiler
+  for Windows. `uv run accc doctor` prints the one-line fix (an `npm.cmd ... install` command); run it, then
+  build again.
+- `uv run accc tools install` sets up Kokoro: an isolated environment and about 354 MB of model files, each checked
+  against its recorded SHA-256. It needs no account and costs nothing.
 
 Keep the project out of OneDrive (your Documents and Desktop folders are often synced). Sync clients corrupt the
 SQLite database, and `accc doctor` fails if the data folder is inside a synced folder. `C:\dev` is a safe place.
@@ -52,11 +62,27 @@ uv sync
 uv run accc init
 npm --prefix apps/dashboard ci
 npm --prefix apps/dashboard run build
+uv run accc tools install
 uv run accc doctor
 ```
 
 `uv run accc init` creates `.env` with new random secrets, the `data/` folder and the database. It never prints
 the secrets. `uv run accc doctor` checks your computer and configuration: fix any line marked `FAIL`.
+
+### Updating a copy you already installed
+
+From the project folder (on Windows, in PowerShell):
+
+```powershell
+git pull
+uv sync
+npm.cmd --prefix apps/dashboard ci
+npm.cmd --prefix apps/dashboard run build
+uv run accc tools install
+```
+
+Then start the server as usual. It upgrades your database first (after saving a backup in `data/backups/`), and
+your channels, projects and files stay as they are.
 
 ## Run it
 
@@ -69,33 +95,46 @@ the secrets. `uv run accc doctor` checks your computer and configuration: fix an
 2. **Open http://127.0.0.1:8000** and sign in with the value of `ACCC_OPERATOR_TOKEN` from `.env` (open it with
    `notepad .env` on Windows). Keep that value private: it is the only key that can approve anything.
 
-3. **Start the mock worker** (second terminal):
+3. **Start the worker** (second terminal):
 
    ```bash
    uv run accc worker
    ```
 
-## Try the whole workflow
+   It makes placeholder media, and narration and videos once Kokoro and FFmpeg are ready (it says which engines it
+   offers).
 
-1. **Channels**: create a channel, for example "Test channel".
-2. **Projects**: create a project in that channel.
-3. In the project, **request a job**: choose "Placeholder scene image (v1)" and type a prompt such as
-   "a fox in the snow".
-4. **Approvals**: approve the generation request.
-5. **Jobs**: watch the worker claim and run it.
-6. **Approvals** again: preview the image and approve or reject the result.
-7. **Audit log**: every step is recorded.
+4. **Switch on the local CPU worker** once: in the dashboard, **Providers** → "Local CPU worker" → **Switch on**.
+   Only you can do this.
+
+## Make your first Short
+
+1. **Channels**: create a channel, for example "Test channel". **Projects**: create a project in it.
+2. In the project, request **"Narration with Kokoro"**: paste a short script (two or three sentences) and pick a
+   voice.
+3. Request two or three **"Placeholder scene image"** jobs, one per scene.
+4. **Approvals**: approve the requests. The worker runs them (narration takes a few seconds).
+5. **Approvals** again: listen to the narration, look at the images, and approve the results. Only approved
+   files can go into a video.
+6. Back in the project, request **"Vertical Short (1080x1920)"**. Under *Input files*, tick the images in the order
+   they should appear; the newest narration and captions are already chosen.
+7. **Approvals**: you see the exact files going in. Approve, and the worker renders and checks the video.
+8. **Videos**: watch it. The job page shows the check report (resolution, frame rate, loudness...). Approve or
+   reject it on the Approvals page.
 
 The same from the command line, acting as the agent (the server must be running):
 
 ```bash
-uv run accc channels list
 uv run accc projects create --channel <channel-id> --title "Fox short"
+uv run accc jobs create --project <project-id> --workflow voice.kokoro-narration -p text="A fox steps into the snow."
 uv run accc jobs create --project <project-id> --workflow mock.placeholder-image -p prompt="a fox in the snow"
-uv run accc jobs wait <job-id>
+# after you approve the requests and their results:
+uv run accc assets list --project <project-id> --status approved
+uv run accc jobs create --project <project-id> --workflow editing.vertical-short \
+    --input images=<image-id> --input narration=<wav-id> --input captions=<srt-id>
 ```
 
-The job waits for your approval in the dashboard: the agent can request, but never approve.
+Every job waits for your approval in the dashboard: the agent can request, but never approve.
 
 ## Working with Claude Code
 
@@ -111,7 +150,9 @@ job, and you approve it in the dashboard. The guard rails and their limits are d
 | :- | :- |
 | `uv run accc init` | First-time setup: `.env` with new secrets, the data folder and the database. Safe to run again. |
 | `uv run accc serve` | Starts the command centre (API and dashboard). |
-| `uv run accc worker` | Starts the mock worker. `--once` runs one job; `--exit-when-idle` stops when the queue is empty. |
+| `uv run accc worker` | Starts the worker (mock media, Kokoro narration, FFmpeg rendering). `--once` runs one job; `--exit-when-idle` stops when the queue is empty. |
+| `uv run accc tools install` | Sets up Kokoro: the isolated environment and its checked model files. |
+| `uv run accc tools check` | Shows which engines are ready on this computer (`--verify` re-checks model files). |
 | `uv run accc doctor` | Checks this computer and the configuration, and changes nothing. |
 | `uv run accc status` | Job counts, pending approvals and workers (needs the server). |
 | `uv run accc db current` / `upgrade` / `backup` | Database version, upgrade and backup. |

@@ -2,7 +2,7 @@
 name: command-centre
 description: Request and track AI content work through the AI Content Command Centre CLI (`uv run accc ...`) as the agent - create projects, request generation jobs with valid parameters, follow them through operator approval to finished files, and explain policy refusals. Use when asked to make, plan, generate or check content, jobs, projects or approvals in this repository.
 when_to_use: Examples - "make a placeholder scene for the fox short", "queue narration for project X", "what is waiting for approval?", "why was my job blocked?", "check on job job_01...".
-allowed-tools: Bash(uv run accc status *) Bash(uv run accc channels list *) Bash(uv run accc workflows *) Bash(uv run accc projects *) Bash(uv run accc jobs *) Bash(uv run accc approvals list *) Bash(uv run accc assets list *) Bash(uv run accc providers *)
+allowed-tools: Bash(uv run accc status *) Bash(uv run accc channels list *) Bash(uv run accc workflows *) Bash(uv run accc projects *) Bash(uv run accc jobs *) Bash(uv run accc approvals list *) Bash(uv run accc assets list *) Bash(uv run accc providers *) Bash(uv run accc tools check *)
 ---
 
 # Working through the command centre
@@ -68,6 +68,25 @@ Read the `status` in the reply:
 
 A `422` error with `invalid_parameters` lists the problems: fix the parameters and try
 again once.
+
+### Narration and videos (Milestone 2)
+
+- **Narration:** workflow `voice.kokoro-narration`, parameter `text` (the script), optional `voice` (`af_heart`
+  by default; `am_*`, `bf_*`, `bm_*` for other voices). It makes `narration` (WAV), `captions` (SRT) and
+  `timings` (JSON).
+- **Video:** workflow `editing.vertical-short` takes **input files**, which must be **approved** files of the same
+  project: `images` (1-30, in scene order), `narration` (1) and `captions` (0-1). Find their ids with
+  `uv run accc assets list --project <project-id> --status approved --json`, then:
+
+  ```bash
+  uv run accc jobs create --project <project-id> --workflow editing.vertical-short --title "Fox short v1" \
+      --input images=<scene-1> --input images=<scene-2> --input narration=<wav> --input captions=<srt>
+  ```
+
+- Results waiting for review cannot be used yet: tell the operator to approve them first. A `422` with
+  `invalid_inputs` lists what is wrong with the inputs.
+- Both workflows run on the `local-cpu` provider. If a job is refused with `provider_disabled`, the operator has
+  not switched it on yet (Providers page); do not try another provider.
 
 ## 4. Follow it to the end
 

@@ -1,8 +1,7 @@
 # Implementation plan
 
-Status: **Milestone 1 complete on this branch (pull request #1), waiting for your review.** All acceptance
-criteria pass in tests on Linux. The Windows half of criterion 1 still needs one run of the setup on the Acer.
-Last updated 4 December 2026.
+Status: **Milestone 1 done** (merged; set up and run on the Acer under Windows 11). **Milestone 2 complete on its
+branch, waiting for your review.** Last updated 4 December 2026.
 
 This plan turns the blueprint's eight roadmap phases into milestones that each end in something you can run and
 check. Every milestone keeps the same rules: zero additional spend, private-first publishing, VODPulseClips untouched,
@@ -37,7 +36,7 @@ Each milestone is reviewed with you before the next starts.
 
 ---
 
-## M1 — Foundation and mock vertical slice (this milestone)
+## M1 — Foundation and mock vertical slice — done
 
 ### Goal
 
@@ -109,17 +108,48 @@ Kaggle, PyTorch. They arrive with the milestone that needs them.
 
 ---
 
-## M2 — Local media tools (CPU only)
+## M2 — Local media tools (CPU only) — complete, in review
 
-- `local-cpu` provider; the local worker runs tools in **isolated environments** (they never share the control plane's
-  Python packages).
-- **Narration:** Kokoro-82M through `kokoro-onnx` on CPU (Apache-2.0 weights). espeak-ng installed separately.
-- **Captions:** timing from the narration; faster-whisper for alignment and for imported footage.
-- **Rendering:** FFmpeg templates for vertical 1080×1920 Shorts — image pans and zooms, narration, optional
-  licensed music, burned-in captions, loudness normalisation.
-- **Export validation:** ffprobe checks (resolution, duration, codecs, frame rate, loudness, size).
-- Worker input downloads (protocol: job inputs), `exports` table, Video Review page.
-- Acceptance: a vertical MP4 with real narration and captions, made entirely on the Acer, passes validation.
+### What was built
+
+- **Job inputs.** A workflow can take approved files from earlier jobs of the same project (scene images,
+  narration, captions). The worker downloads them with its lease and checks each SHA-256. The licence rules
+  follow the files: an image made by a non-commercial model cannot reach a monetised channel by being rendered
+  into a video.
+- **`local-cpu` provider** (now `available`; you switch it on in the dashboard).
+- **Narration:** `voice.kokoro-narration` — Kokoro-82M through `kokoro-onnx` 0.6.1, in its own isolated
+  environment (`tools/kokoro`, pinned by `uv.lock`). Model files are downloaded by `uv run accc tools install` and
+  checked against SHA-256 values recorded in `config/tools.toml`. espeak-ng comes bundled (no separate install).
+  Outputs: narration WAV, SRT captions and word timings. Speed on a 4-core CPU: about 0.3× real time.
+- **Captions:** sentence timing is exact (one sentence is synthesised at a time); word timing inside a sentence is
+  estimated from phoneme lengths, anchored on the pauses after commas.
+- **Rendering:** `editing.vertical-short` — FFmpeg turns images + narration + captions into a 1080×1920 MP4:
+  slow zooms and pans, burned-in captions, loudness normalised to -14 LUFS (±0.3) with a true-peak ceiling.
+- **Export validation:** ffprobe and a loudness measurement check codec, resolution, pixel format, frame rate,
+  audio codec and rate, duration, size, loudness and true peak. A failed check fails the job, so a broken export
+  never reaches review; the report is kept with the video.
+- **Dashboard:** input file pickers on the job form, input previews on the approval card, a Videos page, the
+  check report shown as a table.
+- **CLI:** `accc tools check|install`, `accc jobs create --input role=asset-id`, `accc assets list --status`,
+  `accc worker` offering only the engines that are ready, and new `accc doctor` checks (tools, and the Windows
+  TypeScript compiler problem met during the M1 setup).
+
+### Changed from the plan (and why)
+
+- **faster-whisper alignment: deferred** to the milestone that imports footage (M7). Our own narration has known
+  text and exact sentence timing, which is enough for burned-in captions. Its licences are still unreviewed, so the
+  policy keeps refusing it.
+- **Background music: deferred to M4**, with the creative library, so every track carries a recorded licence.
+- **`exports` table: deferred to M6.** The video and its check report are assets of the render job; an export record
+  is only needed once uploads (titles, descriptions, privacy) exist. The "Video Review page" is the Videos page plus
+  the existing review approval.
+
+### Acceptance check
+
+A vertical MP4 with real Kokoro narration and captions, made entirely on the CPU, passes validation: tested by
+`test_a_real_kokoro_narration`, `test_a_real_render_passes_its_checks`, the end-to-end test
+`test_approved_media_renders_into_a_vertical_short`, and a browser run of the whole flow in the dashboard.
+Still to do on the Acer: `uv run accc tools install`, then one narration and one render.
 
 ## M3 — First free cloud worker
 
@@ -169,19 +199,21 @@ Kaggle, PyTorch. They arrive with the milestone that needs them.
 | Python 3.13 via uv | Yes | uv installs Python itself; no separate installer needed |
 | FastAPI + Uvicorn | Yes | plain Uvicorn (uvloop is not available on Windows and is not used) |
 | SQLite + SQLAlchemy + Alembic | Yes | keep `data/` on a local disk, not in Drive/OneDrive |
-| Node.js 22.12+ (26 LTS recommended) + Vite 8 | Yes | `winget install OpenJS.NodeJS.LTS`; only needed to build the dashboard |
+| Node.js 22.12+ (26 LTS recommended) + Vite 8 | Yes | `winget install OpenJS.NodeJS.LTS`; only needed to build the dashboard. In PowerShell use `npm.cmd` (script execution policy). If the build says "Unable to resolve @typescript/typescript-win32-x64", `accc doctor` prints the one-line fix |
 | File names | Handled | Windows reserved names (`CON`, `NUL`, …) and characters are rejected in code |
 | FFmpeg (M2) | Yes | `winget install Gyan.FFmpeg` |
-| kokoro-onnx / faster-whisper (M2) | Yes | CPU wheels available; espeak-ng MSI for Kokoro |
+| kokoro-onnx (M2) | Yes | Windows wheels for onnxruntime and espeakng-loader (espeak-ng bundled, no MSI needed) |
+| faster-whisper (later) | Yes | CPU wheels available; deferred to M7 |
 | Google Drive for desktop (M3) | Yes | exchange folder only, never the database |
 | keyring → Credential Manager (M6) | Yes | OAuth tokens never in files |
 
-I could not inspect the Acer directly from this cloud session. `accc doctor` performs these checks on the machine it
-runs on — run it on the Acer after setup and share the output if anything fails.
+The Acer, from `accc doctor` (4 December 2026): Windows 11, 8 logical CPUs, 7.8 GB RAM, 52 GB free, FFmpeg 9.1
+(gyan.dev full build), Node 26.14, Python 3.13.3. That is enough for M2: Kokoro uses well under 1 GB, and renders
+default to the `standard` quality preset (`draft` is faster if a render feels slow).
 
-## Open questions for you (none block M1)
+## Open questions for you (none block M2)
 
-1. Acer specifications (CPU, RAM, free disk) — affects M2 render settings.
-2. Which free cloud accounts you already have (Google for Colab/Drive, Kaggle with phone verification, Hugging Face).
-3. Where VODPulseClips lives and in what form it outputs finished clips and metadata (affects M7 only).
-4. Channel names and whether any channel will be monetised (monetised channels get the stricter licence rule).
+1. Which free cloud accounts you already have (Google for Colab/Drive, Kaggle with phone verification, Hugging Face).
+   M3 needs one of them; connecting an account always waits for your go-ahead.
+2. Where VODPulseClips lives and in what form it outputs finished clips and metadata (affects M7 only).
+3. Channel names and whether any channel will be monetised (monetised channels get the stricter licence rule).

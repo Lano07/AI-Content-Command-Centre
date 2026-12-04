@@ -27,6 +27,9 @@ ADR-008, ADR-012 and ADR-013 in [`decisions.md`](decisions.md).
 | Tokens leak into logs | A logging filter replaces the four secrets and any `Bearer …` value with `[redacted]`. The worker token reaches the worker through the environment, never the command line. |
 | A paid service is used by accident | The deny-by-default policy (ADR-005). `accc doctor` fails if a Claude API key or paid Claude Code routing is configured, and warns about other paid API keys. |
 | Oversized requests | JSON bodies are limited to 2 MiB. Uploads are limited while they stream (512 MiB overall, less per workflow and media type). |
+| A downloaded model file is replaced or damaged | `accc tools install` checks every file's size and SHA-256 against `config/tools.toml` and refuses a mismatch; a half-downloaded file is never kept. Tool environments are built only from the pinned versions in their `uv.lock`. |
+| An unreviewed file, or another project's file, slips into a video | Job inputs must be approved files of the same project. A worker downloads them only with its job's lease, and checks each file's size and SHA-256 before using it. |
+| A non-commercial image reaches a monetised channel inside a video | The licence rules are applied to the model behind every input file, at creation, approval and claim. |
 
 ## Secrets
 

@@ -24,7 +24,8 @@ Errors raised by the command centre have one shape:
 ```
 
 - `code` is stable and meant for programs; `message` is meant for people.
-- `invalid_parameters` (job parameters that break the workflow's schema) adds `problems`: a list of strings.
+- `invalid_parameters` (job parameters that break the workflow's schema) and `invalid_inputs` (input files that
+  break the workflow's input rules) add `problems`: a list of strings.
 - `policy_denied` adds `reasons`: a list of `{code, message}`.
 - A request body that does not match the schema (an unknown field, a wrong type) gets FastAPI's standard `422`
   answer, where `detail` is a list of `{loc, msg, type}` objects.
@@ -37,7 +38,7 @@ Errors raised by the command centre have one shape:
 | 404 | `not_found` |
 | 409 | `conflict`, `invalid_transition`, `lease_conflict` |
 | 413 | `payload_too_large` |
-| 422 | `invalid`, `invalid_parameters`, `policy_denied`, and the upload checks: `unsupported_protocol`, `invalid_filename`, `invalid_role`, `invalid_media_type`, `missing_checksum`, `checksum_mismatch`, `invalid_content`, `missing_output`, `size_mismatch`, `duplicate_output`, `output_count`, `output_too_large` |
+| 422 | `invalid`, `invalid_parameters`, `invalid_inputs`, `policy_denied`, and the upload checks: `unsupported_protocol`, `invalid_filename`, `invalid_role`, `invalid_media_type`, `missing_checksum`, `checksum_mismatch`, `invalid_content`, `missing_output`, `size_mismatch`, `duplicate_output`, `output_count`, `output_too_large` |
 | 500 | `registry_error` (the registry files are broken; the server log says how) |
 
 ## Limits
@@ -73,18 +74,18 @@ Errors raised by the command centre have one shape:
 | `GET /api/projects/{id}` | A project with its channel, jobs, files and approvals. |
 | `PATCH /api/projects/{id}` | Change `title`, `format`, `status` or `brief`, or archive it with `{"archived": true}`. |
 | `GET /api/jobs` | Jobs. Filters: `status` (repeatable), `project_id`, `limit`. |
-| `POST /api/jobs` | Request a job: `{project_id, workflow_id, parameters, title, priority, provider_id}`. `workflow_id` is `key@version`, or a bare key for the newest active version. `provider_id` defaults to the workflow's first provider. `201`, with the new status (see below). |
+| `POST /api/jobs` | Request a job: `{project_id, workflow_id, parameters, title, priority, provider_id, inputs}`. `workflow_id` is `key@version`, or a bare key for the newest active version. `provider_id` defaults to the workflow's first provider. `inputs` lists input files in order, `[{"role": "images", "asset_id": "ast_..."}]`: each must be an approved file of the same project and match the workflow's input rules. `201`, with the new status (see below). |
 | `GET /api/jobs/{id}` | A job with its history (`events`), files (`assets`) and the worker's log tail. |
 | `POST /api/jobs/{id}/cancel` | Cancel: `{"reason": "..."}`. A running worker is told at its next heartbeat. |
 | `POST /api/jobs/{id}/retry` | Retry a `failed` job. The policy runs again first. |
 | `GET /api/approvals` | Approvals. Filters: `status`, `project_id`, `subject_id`, `limit`. |
 | `GET /api/approvals/{id}` | One approval. |
-| `GET /api/assets` | Files. Filters: `project_id`, `job_id`, `status`, `limit`. |
+| `GET /api/assets` | Files. Filters: `project_id`, `job_id`, `status`, `kind` (`image`, `audio`, `video`, `subtitle`, `text`, `data`), `limit`. |
 | `GET /api/assets/{id}` | One file's record (media type, size, SHA-256, provenance). |
 | `GET /api/assets/{id}/content` | The file itself, served with `Content-Security-Policy: default-src 'none'; sandbox`. |
 | `GET /api/providers`, `GET /api/providers/{id}` | Providers, each with `policy: {can_enable, needs_approval, reasons}`. |
 | `GET /api/models` | Models and their licences. |
-| `GET /api/workflows`, `GET /api/workflows/{id}` | Workflows, including each `parameters_schema`. |
+| `GET /api/workflows`, `GET /api/workflows/{id}` | Workflows, including each `parameters_schema` and its input rules (`inputs`: role, media types, counts). |
 | `GET /api/workers` | Workers seen, and whether each is online (seen in the last 90 seconds). |
 | `GET /api/audit` | The audit log. Filters: `subject_id`, `limit`; page back with `before_id`. |
 
@@ -109,7 +110,8 @@ Errors raised by the command centre have one shape:
 
 | Method and path | What it does |
 | :- | :- |
-| `POST /api/worker/claim` | `{worker_id, providers, engines, protocol: "accc.job/1"}`. Returns a job manifest with a lease, or `204` when nothing is waiting. |
+| `POST /api/worker/claim` | `{worker_id, providers, engines, protocol: "accc.job/1"}`. Returns a job manifest with a lease (and the job's input files, with size and SHA-256), or `204` when nothing is waiting. |
+| `GET /api/worker/jobs/{id}/inputs/{asset_id}` | Header `X-ACCC-Lease`. Downloads one input file of the job; the `X-ACCC-SHA256` header repeats its checksum. `404` if the file is not an input of this job. |
 | `POST /api/worker/jobs/{id}/heartbeat` | Header `X-ACCC-Lease`. Body `{phase: "running" \| "uploading", progress, message}`. Returns `{lease_expires_at, cancel_requested}`. |
 | `PUT /api/worker/jobs/{id}/outputs/{filename}` | Headers `X-ACCC-Lease`, `X-ACCC-Output-Role`, `X-ACCC-SHA256` and `Content-Type` (the media type). The body is the raw file. `201`. |
 | `POST /api/worker/jobs/{id}/complete` | Header `X-ACCC-Lease`. Body `{outputs: [{filename, role, media_type, sha256, size, metadata}], metrics, log_tail}`. |
