@@ -23,11 +23,12 @@ def _run(manifest, tmp_path: Path):
 
 
 def test_registry() -> None:
-    assert supported_engines() == ["ffmpeg", "kokoro", "mock"]
+    assert supported_engines() == ["diffusers", "ffmpeg", "kokoro", "mock"]
     assert {
         "mock:mock.narration",
         "kokoro:voice.kokoro-narration",
         "ffmpeg:editing.vertical-short",
+        "diffusers:image.sdxl-scenes",
     } <= set(supported_workflows())
     assert get_handler("comfyui", "anything") is None
 

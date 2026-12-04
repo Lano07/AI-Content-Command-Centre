@@ -221,7 +221,7 @@ class Worker:
                     ctx.check_cancelled()
                     self.transport.upload_output(manifest, output, produced.path)
                     uploaded.append(output)
-                metrics = {"runtime_seconds": round(time.monotonic() - started, 3)}
+                metrics = {**ctx.metrics, "runtime_seconds": round(time.monotonic() - started, 3)}
                 self.transport.complete(manifest, uploaded, metrics, ctx.log_tail())
             except (LeaseLostError, JobCancelled) as stop:
                 return JobOutcome(job_id, "lease_lost", f"stopped during upload: {stop}")

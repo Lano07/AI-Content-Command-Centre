@@ -1,0 +1,136 @@
+"""Running a job on Kaggle's free GPUs through the official Kaggle CLI.
+
+The worker on your computer keeps the job's lease and does this:
+
+1. writes a private, GPU-enabled Kaggle *script* with the job's settings embedded in it;
+2. ``kaggle kernels push``: a new version of one notebook (so your Kaggle account holds one
+   notebook with a version per job, not a new notebook per job);
+3. ``kaggle kernels status`` every 20 seconds while it waits (heartbeats keep the lease alive);
+4. ``kaggle kernels output`` to download the results, using them only if ``result.json``
+   belongs to this job and attempt.
+
+The Kaggle credential is never read or passed on here: the Kaggle CLI finds it itself.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from accc_worker.context import JobContext
+from accc_worker.errors import FatalJobError, RetryableJobError
+from accc_worker.process import run_tool
+
+PLACEHOLDER = "__ACCC_JOB__"
+SIGN_IN_HINT = (
+    "Kaggle is not signed in on this computer. Run the Kaggle CLI's `auth login` once "
+    "(see `uv run accc tools check`), then retry the job"
+)
+
+
+def kernel_id(username: str, slug: str) -> str:
+    return f"{username}/{slug}"
+
+
+def kernel_metadata(username: str, slug: str, accelerator: str) -> dict[str, Any]:
+    """Private, headless script with a GPU and internet (for the package and model downloads)."""
+    return {
+        "id": kernel_id(username, slug),
+        "title": slug,  # Kaggle derives the slug from the title
+        "code_file": "run.py",
+        "language": "python",
+        "kernel_type": "script",
+        "is_private": "true",
+        "enable_gpu": "true",
+        "enable_internet": "true",
+        "machine_shape": accelerator,
+        "dataset_sources": [],
+        "competition_sources": [],
+        "kernel_sources": [],
+        "model_sources": [],
+    }
+
+
+def render_script(template: str, job: dict[str, Any]) -> str:
+    """Embed the job's settings in the script (base64, so no quoting can break the code)."""
+    if template.count(PLACEHOLDER) != 1:
+        raise ValueError("the remote script must contain the job placeholder exactly once")
+    encoded = base64.b64encode(json.dumps(job, separators=(",", ":")).encode("utf-8")).decode()
+    return template.replace(PLACEHOLDER, encoded)
+
+
+def parse_status(text: str) -> str:
+    """``user/slug has status "KernelWorkerStatus.RUNNING"`` -> ``running``."""
+    found = re.search(r'has status "([^"]+)"', text)
+    word = (found.group(1) if found else text).lower()
+    for status, needles in (
+        ("complete", ("complete",)),
+        ("error", ("error",)),
+        ("cancelled", ("cancel",)),
+        ("running", ("running",)),
+        ("queued", ("queued", "new_script")),
+    ):
+        if any(needle in word for needle in needles):
+            return status
+    return "unknown"
+
+
+def parse_version(text: str) -> int | None:
+    found = re.search(r"Kernel version (\d+) successfully", text)
+    return int(found.group(1)) if found else None
+
+
+def _signed_out(text: str) -> bool:
+    lowered = text.lower()
+    return "authentication required" in lowered or ("401" in lowered and "unauthorized" in lowered)
+
+
+class Kaggle:
+    """The few Kaggle CLI commands a job needs, run through ``run_tool`` (cancellable)."""
+
+    def __init__(self, ctx: JobContext, command: Sequence[str], username: str, slug: str) -> None:
+        self.ctx = ctx
+        self.command = list(command)
+        self.kernel = kernel_id(username, slug)
+
+    def _run(self, label: str, *args: str) -> str:
+        lines: list[str] = []
+        result = run_tool(
+            self.ctx,
+            [*self.command, *args],
+            cwd=self.ctx.workdir,
+            label=label,
+            on_line=lines.append,
+            check=False,
+        )
+        text = "\n".join([*lines, result.stderr_tail])
+        if _signed_out(text):
+            raise FatalJobError(SIGN_IN_HINT, code="kaggle_not_signed_in")
+        if result.returncode != 0:
+            last = next((line for line in reversed(text.splitlines()) if line.strip()), "")
+            raise RetryableJobError(f"{label} failed: {last}"[:500], code="kaggle_cli_failed")
+        return text
+
+    def push(self, folder: Path, accelerator: str, timeout_seconds: int) -> int | None:
+        text = self._run(
+            "kaggle push",
+            "kernels", "push", "-p", str(folder),
+            "--accelerator", accelerator, "-t", str(timeout_seconds),
+        )  # fmt: skip
+        if "push error" in text.lower():
+            message = text.lower().split("push error", 1)[1].strip(" :")
+            raise FatalJobError(
+                f"Kaggle refused the notebook: {message}"[:500], code="kaggle_push_refused"
+            )
+        return parse_version(text)
+
+    def status(self) -> str:
+        return parse_status(self._run("kaggle status", "kernels", "status", self.kernel))
+
+    def output(self, destination: Path) -> None:
+        destination.mkdir(parents=True, exist_ok=True)
+        self._run("kaggle output", "kernels", "output", self.kernel, "-p", str(destination), "-o")
