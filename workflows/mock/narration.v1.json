@@ -1,0 +1,37 @@
+{
+  "key": "mock.narration",
+  "version": 1,
+  "name": "Mock narration with captions",
+  "description": "One soft tone per word (WAV, 24 kHz) plus SRT captions with matching timing. Tests the voice and caption path without a TTS model.",
+  "engine": "mock",
+  "capability": "audio",
+  "model": "mock-voice",
+  "providers": ["mock"],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["text"],
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 5000,
+        "description": "The narration script"
+      },
+      "voice": {"type": "string", "maxLength": 64, "default": "mock-neutral"},
+      "words_per_minute": {"type": "integer", "minimum": 80, "maximum": 260, "default": 160},
+      "simulate_seconds": {"type": "number", "minimum": 0, "maximum": 120, "default": 1},
+      "fail_mode": {
+        "enum": ["none", "retryable_once", "retryable_always", "fatal"],
+        "default": "none",
+        "description": "Testing only: simulate a failure"
+      }
+    }
+  },
+  "outputs": [
+    {"role": "narration", "media_types": ["audio/wav"], "min_count": 1, "max_count": 1},
+    {"role": "captions", "media_types": ["application/x-subrip"], "min_count": 1, "max_count": 1}
+  ],
+  "limits": {"max_runtime_seconds": 300, "max_output_bytes": 104857600},
+  "engine_config": {}
+}

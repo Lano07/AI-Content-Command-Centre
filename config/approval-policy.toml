@@ -1,0 +1,12 @@
+# Which actions need your approval in the dashboard.
+#
+# Only run_generation can be switched off. Every other action is locked:
+# accept_result, delete_project, delete_asset, upload_private, publish_public,
+# schedule_publish, connect_account and enable_trial_provider always need you.
+# Setting a locked action to false stops the command centre from starting.
+#
+# Changes take effect when the command centre restarts.
+
+[run_generation]
+required = true
+note = "Approve each generation job before a worker may run it."
