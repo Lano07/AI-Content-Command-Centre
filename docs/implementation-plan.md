@@ -1,7 +1,8 @@
 # Implementation plan
 
-Status: **Milestones 1 and 2 done** (merged; set up on the Acer under Windows 11). **Milestone 3 built on its
-branch, waiting for your review and a first run on your Kaggle account.** Last updated 4 December 2026.
+Status: **Milestones 1 and 2 done** (merged; set up on the Acer under Windows 11). **Milestone 3 merged**; its
+first real run waits for your Kaggle account. **Milestone 4 built on its branch, waiting for your review.** Last
+updated 4 December 2026.
 
 This plan turns the blueprint's eight roadmap phases into milestones that each end in something you can run and
 check. Every milestone keeps the same rules: zero additional spend, private-first publishing, VODPulseClips untouched,
@@ -151,7 +152,7 @@ A vertical MP4 with real Kokoro narration and captions, made entirely on the CPU
 `test_approved_media_renders_into_a_vertical_short`, and a browser run of the whole flow in the dashboard.
 Still to do on the Acer: `uv run accc tools install`, then one narration and one render.
 
-## M3 — First free cloud worker — built, in review
+## M3 — First free cloud worker — merged (first real run waits for your Kaggle account)
 
 ### What was built
 
@@ -185,13 +186,48 @@ the real server, CLI and worker against a stand-in for the Kaggle CLI (`test_sce
 including failures, an earlier run's output and cancellation. **Still to do with you:** sign in to Kaggle, then
 run one image job on a real T4 (about 30 GPU hours a week are free).
 
-## M4 — AI entertainment Short pipeline
+## M4 — AI entertainment Short pipeline — built, in review
 
-- Request inbox ("AI Studio"), versioned scripts, storyboards and scenes, research/source records.
-- Claude Code agents/skills for the pipeline roles (Production Manager, Scriptwriter, Storyboard Artist, Quality
-  Reviewer first), working through the CLI — later an MCP server.
-- Editorial checklist; anti-repetition checks (templates must not produce low-value mass content).
-- Acceptance: one entertainment Short reaches approval.
+### What was built
+
+- **AI Studio** (ADR-024): a request inbox in the dashboard. Your requests are open at once; Claude Code's pitches
+  wait for you. Starting a request creates its project.
+- **Research, scripts and storyboards** (ADR-025): sources with the passage that supports each fact; script versions
+  with their stated facts linked to sources; storyboard versions whose scenes reuse the approved script's exact words,
+  each with a picture description. You review every version (on by default; can be switched off).
+- **Originality and length checks** (ADR-026): near-copies of earlier scripts, template openings and endings,
+  similar titles, the channel's target length and the three-minute Shorts limit. They warn; you decide.
+- **Productions** (ADR-025): `produce` makes the narration and image jobs of an approved storyboard; `render` makes
+  the video from the approved results. Render v2 starts each image on its first spoken word and can lay a music bed
+  under the voice, ducked while it speaks.
+- **Creative library** (ADR-027): music you add with its licence record; the licence rules apply when a track joins a
+  project and on every job that uses it.
+- **Editorial checklist** (ADR-028): automatic items plus five things only you confirm, and the synthetic-content
+  decision, before a video can be approved. Claude Code's quality reviewer can add a report.
+- **Claude Code roles** (ADR-029): the Production Manager skill and the Scriptwriter, Storyboard Artist and Quality
+  Reviewer subagents, working through new CLI commands (`accc requests`, `sources`, `scripts`, `storyboards`,
+  `productions`, `reviews`, `library`, `assets download`).
+- **Dashboard:** Studio and Library pages, the pipeline on each project page, approval cards for scripts and
+  storyboards, the checklist on video approvals, and a channel profile editor.
+
+### Changed from the plan (and why)
+
+- **Scenes live inside storyboard versions** (JSON), not in a table of their own: a scene never changes without its
+  storyboard, and versions stay whole.
+- **Music joined this milestone** (it was deferred here by ADR-020), with the creative library in the database instead
+  of metadata files (ADR-027).
+- **Research is part of the scriptwriter's job**, not a separate agent yet: the scriptwriter records every source it
+  uses, and the quality reviewer checks the facts against them.
+- **MCP server still deferred:** the CLI covers every step.
+
+### Acceptance check
+
+One entertainment Short reached approval through the real dashboard: a Studio request, a script and a storyboard
+written through the agent's API and approved, narration by Kokoro, placeholder pictures, a library track, a real
+FFmpeg render whose four scenes start on their own words, a quality report, the completed checklist and your
+approval (browser run, no console errors). `test_a_short_goes_from_request_to_approval` repeats that path through
+the real CLI, server and worker. **Still to do with you:** the same with SDXL pictures from Kaggle once your account
+is connected.
 
 ## M5 — Kids animation
 

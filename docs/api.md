@@ -88,6 +88,19 @@ Errors raised by the command centre have one shape:
 | `GET /api/workflows`, `GET /api/workflows/{id}` | Workflows, including each `parameters_schema` and its input rules (`inputs`: role, media types, counts). |
 | `GET /api/workers` | Workers seen, and whether each is online (seen in the last 90 seconds). |
 | `GET /api/audit` | The audit log. Filters: `subject_id`, `limit`; page back with `before_id`. |
+| `GET /api/requests`, `GET /api/requests/{id}` | AI Studio requests and pitches. Filters: `status`, `channel_id`. |
+| `POST /api/requests` | `{channel_id, title, brief}`. From the operator: an open request; from the agent: a proposed pitch. `201`. |
+| `POST /api/requests/{id}/start` | Start a project for an open request. `201`, the project. |
+| `GET`, `POST /api/projects/{id}/sources` | Research sources: `{url, title, publisher, accessed_on, excerpt, notes}`. |
+| `GET`, `POST /api/projects/{id}/scripts`; `GET /api/scripts/{id}` | Script versions: `{title, body, notes, claims: [{text, source_ids}]}`. A new version is checked and waits for review. |
+| `GET`, `POST /api/projects/{id}/storyboards`; `GET /api/storyboards/{id}` | Storyboard versions: `{script_id, style, negative_prompt, scenes: [{narration, visual, notes}], notes}`. Scenes must be the approved script's exact words (`422 scenes_do_not_match_script` with `problems`). |
+| `POST /api/storyboards/{id}/produce` | `{images: "sdxl" \| "placeholder", voice, speed, music_asset_id}`: create the narration and image jobs of an approved storyboard. `201`, the production. |
+| `GET /api/projects/{id}/productions`, `GET /api/productions/{id}` | Productions with their `stage` and `stage_message`. |
+| `POST /api/productions/{id}/render` | `{motion, music_volume_db}`: create the render job from the approved results (`409 not_ready` until then). |
+| `GET /api/assets/{id}/editorial` | A video's editorial checklist (automatic items worked out now), `complete` and `missing`. |
+| `POST /api/assets/{id}/editorial/report` | The quality reviewer's report: `{summary, recommendation, findings}`. |
+| `GET /api/library`, `GET /api/library/{id}`, `GET /api/library/{id}/content` | Creative library tracks and their files (sandboxed). |
+| `POST /api/projects/{id}/music` | `{library_item_id}`: copy a track into the project as an approved `music` file, if its licence allows (`422 licence_refused`). `201`. |
 
 `POST /api/jobs` answers with the job's status:
 
@@ -105,6 +118,10 @@ Errors raised by the command centre have one shape:
 | `POST /api/channels` | Create a channel: `{name, kind, audience, monetised, language, description}`. `201`. |
 | `PATCH /api/channels/{id}` | Change a channel, including `monetised`, or archive it with `{"archived": true}`. |
 | `PATCH /api/providers/{id}` | `{"enabled": true \| false, "note": "..."}`. Switching on a `trial` provider returns an `approval_id` instead of switching it on. |
+| `POST /api/requests/{id}/decision` | `{"decision": "accept" \| "decline", "note": "..."}`: accept a pitch, or decline a request that has not started. |
+| `PUT /api/assets/{id}/editorial` | `{answers: {facts_checked: true, ...}, synthetic_media, notes}`: tick checklist items (only while the video waits for review). |
+| `PUT /api/library/files/{filename}?meta={...}` | Add a music track: the file as the raw body (`Content-Type: audio/mpeg` or `audio/wav`, `X-ACCC-SHA256`), its licence record as JSON in `meta`. Up to 50 MB. `201`. |
+| `PATCH /api/library/{id}` | `{status: "active" \| "retired", notes}`. |
 
 ### Worker only (protocol `accc.job/1`)
 

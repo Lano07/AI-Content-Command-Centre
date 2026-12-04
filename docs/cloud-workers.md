@@ -166,6 +166,22 @@ the peaks, measure again, correct), writes the FFmpeg filter graph to a file (sc
 second loudness measurement. It returns `video.mp4` and `report.json`, or fails with `validation_failed` and the
 list of failed checks. See ADR-018.
 
+### Render v2: scene timing and music (Milestone 4)
+
+`editing.vertical-short` v2 adds two optional inputs and three parameters; v1 jobs keep working unchanged:
+
+- **`timings`** (the narration job's `timings.json`) with **`scene_words`** (how many narration words each image
+  covers, in order): each image appears as its first word is spoken, a quarter of a second earlier after a pause,
+  and never before the previous scene's last word has ended. Without them, the images share the time equally. A
+  mismatch fails the job with `scene_timing_mismatch`.
+- **`music`** (MP3 or WAV) with **`music_volume_db`** (default -18) and **`music_ducking`** (default on): the worker
+  measures the narration and the track, sets the track that many dB below the voice, loops it to the video's length,
+  fades it in and out, turns it down further while the narration speaks, and then levels the mix to -14 LUFS as
+  before. It needs FFmpeg's `afade`, `aformat`, `amix`, `atrim` and `sidechaincompress` filters (in full builds).
+
+The render report adds `scenes` (each image's start and length), `scene_timing` (`narration` or `equal`) and `music`
+(the track's loudness and the gain applied).
+
 ## Kaggle (Milestone 3)
 
 Image jobs run on Kaggle's free GPUs while the worker on the Acer holds the lease (ADR-021):

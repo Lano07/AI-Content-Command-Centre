@@ -139,6 +139,8 @@ The rules themselves are described in [`decisions.md`](decisions.md) (ADR-005) a
 | `run_generation` | Yes (on by default) | Yes | Queues the job. Rejecting cancels it. |
 | `accept_result` | No (locked) | Yes | Marks the job's files `approved`. Rejecting marks them `rejected`. |
 | `enable_trial_provider` | No (locked) | Ready, but no trial provider is registered | Switches the provider on. |
+| `approve_script` | Yes (on by default) | M4 | Marks the script version approved; storyboards are made from it. |
+| `approve_storyboard` | Yes (on by default) | M4 | Marks the storyboard version approved; it can be produced. |
 | `delete_project`, `delete_asset`, `upload_private`, `publish_public`, `schedule_publish`, `connect_account` | No (locked) | Not yet: these arrive with the milestones that need them | |
 
 Only the operator role can decide an approval. Setting a locked action to `false` in
@@ -156,6 +158,32 @@ Three kinds of job, each approved and reviewed by you:
    inputs and makes a checked 1080×1920 MP4 plus its check report.
 
 The worker runs Kokoro in its own environment and FFmpeg from your system; see [`cloud-workers.md`](cloud-workers.md).
+
+## The production pipeline (Milestone 4)
+
+```
+AI Studio request ──start──> project
+  sources ─┐
+           └─> script vN ──approve──> storyboard vN ──approve──> production
+                (checks)               (exact words)              ├─ narration job ─┐ approve, run,
+                                                                  └─ image job(s)  ─┘ review results
+                                                                     render job (v2) ── approve, run
+                                                                     video + checklist ── approve ──> done
+```
+
+- **Requests** (ADR-024) are the AI Studio inbox. **Scripts** and **storyboards** are numbered versions that never
+  change (ADR-025); `accc.services.drafts` holds what they share (versions, superseding, review).
+- `accc.domain.writing` counts words the way the narration engine does, estimates length, and checks that a
+  storyboard's scenes are the script's exact words. `accc.domain.originality` compares a script with earlier ones
+  (ADR-026). Both are pure functions with unit tests.
+- A **production** (`accc.services.productions`) records the jobs made from one storyboard and works out its
+  **stage** (`awaiting_approval`, `results_review`, `ready_to_render`, `video_review`, `done`...) from those jobs and
+  files each time it is read, so it can never disagree with them.
+- The **editorial checklist** (`accc.services.editorial`, ADR-028) is checked inside the `accept_result` decision:
+  a video cannot be approved without it, whatever the client.
+- The **creative library** (`accc.services.library`, ADR-027) stores music under `data/media/library/`; adding a track
+  to a project copies it in as an approved `music` file, so job inputs keep their one rule (approved files of the same
+  project).
 
 ## Files on disk
 
@@ -222,10 +250,12 @@ A React single-page app. `npm --prefix apps/dashboard run build` writes it to `a
 `accc serve` serves it from the same address as the API. Sharing one origin means no CORS is needed and the
 session cookie can be `SameSite=Strict`.
 
-Pages: Overview, Approvals (waiting and decided; generation requests show their input files), Jobs and job detail
-(with the check report of a render), Projects and project detail (with the job request form, built from the
-workflow's parameter schema, and pickers for input files), Videos, Channels, Providers (with workers, models and
-workflows), Audit log, and sign-in.
+Pages: Overview, Studio (requests and pitches), Approvals (waiting and decided; generation requests show their
+input files, scripts and storyboards show their full text and checks, a finished video carries its editorial
+checklist), Jobs and job detail (with the check report of a render), Projects and project detail (the pipeline:
+script, storyboard, sources and production; the job request form, built from the workflow's parameter schema, and
+pickers for input files), Videos, Library (music with licences), Channels (with the profile editor), Providers (with
+workers, models and workflows), Audit log, and sign-in.
 
 The only runtime libraries are React and React DOM. Routing, polling and the API client are small in-house
 modules, and the API types are generated from the backend's schema (ADR-010 and ADR-011).

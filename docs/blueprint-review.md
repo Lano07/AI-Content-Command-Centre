@@ -256,6 +256,22 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 - **FLUX.2 [klein] 4B** is ungated and Apache-2.0 but about 24 GB of files and made for bf16 (the T4 has no bf16).
   SDXL base 1.0 (ungated, 7.1 GB fp16) is the first cloud model; see `decisions.md`, ADR-022.
 
+## 6b. Found while building Milestone 4 (checked 4 December 2026)
+
+- **YouTube's "repetitious content" guideline is now called "inauthentic content"** (clarified in July 2025, not a new
+  policy): templated, interchangeable, mass-produced videos do not qualify for monetisation, however they are made.
+  The spam policy names reusing the same background music and similar AI imagery across many videos. The pipeline
+  compares each script with earlier ones and warns about reused music (ADR-026).
+- **Shorts can be up to three minutes** (vertical or square, uploaded since 15 October 2024). Script checks use that
+  limit; the channel profile sets a shorter target.
+- **Disclosure of AI content:** YouTube asks creators to disclose realistic content that was meaningfully altered or
+  generated; animation, clearly unrealistic content and AI help with scripts do not need it. YouTube may also add the
+  label itself. The editorial checklist records your decision for the upload (ADR-028).
+- **Kokoro speaks about 2.9 words a second** (voice `af_heart`, pauses included): 45 seconds is about 130 words.
+- **The blueprint's "AI Studio" chat would need a paid API.** It became a request inbox that Claude Code reads
+  (ADR-024), and its approval matrix ("ideas, scripts and storyboards: automatic draft creation") became free drafting
+  with a review of each version before anything is generated (ADR-025).
+
 ## 7. What the blueprint gets right (kept as-is)
 
 - Control plane on the Acer, compute plane on temporary free GPUs.

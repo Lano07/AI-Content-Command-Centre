@@ -46,6 +46,13 @@ Both commit when the block ends without an error and roll back otherwise. One se
 | `assets` | one imported file | Path relative to `data/media/`, media type, size, SHA-256, review status, provenance in `metadata`. |
 | `audit_events` | one decision or configuration change | Append-only: sign-ins, approvals, channel and project changes, provider and registry changes, and job creation, cancellation, retries and completion. |
 | `workers` | a worker the server has seen | Providers and engines it offered, when it was last seen, its current job. |
+| `requests` | an AI Studio request or pitch (M4) | Channel, kind (`request` or `pitch`), status, brief, the project it started, who decided. |
+| `sources` | a research source (M4) | URL, title, publisher, date read, the passage that supports a fact. |
+| `scripts` | one script version (M4) | Unique per project and version; body, stated facts (`claims`, with source ids), word count, estimated seconds, `checks`, review status and its approval. |
+| `storyboards` | one storyboard version (M4) | The script version it splits, the look (`style`, `negative_prompt`), `scenes` (narration, picture, notes, word count), `checks`, review status. |
+| `productions` | one run from a storyboard to a video (M4) | Its narration, image and render jobs and settings (voice, music file). The stage is worked out on read. |
+| `editorial_reviews` | the checklist of one video (M4) | One per video asset: the operator's ticks (who, when), the synthetic-content decision, notes, the quality report. |
+| `library_items` | one creative library track (M4) | File (under `data/media/library/`), licence, commercial use, source, author, credit line, check date, status. |
 
 Conventions (`accc/database/models.py`):
 
@@ -60,7 +67,7 @@ Alembic scripts live in `apps/backend/accc/database/migrations/versions/`. `uv r
 to the latest version automatically before it starts.
 
 ```bash
-uv run accc db current            # prints "current: 0002  latest: 0002"
+uv run accc db current            # prints "current: 0003  latest: 0003"
 uv run accc db upgrade            # upgrade now (backup first)
 uv run accc db backup             # make a backup copy now
 ```
@@ -82,8 +89,9 @@ SQLite's online backup API, which is safe while the file is open. The newest 10 
    disagree, `test_upgrade_is_idempotent_and_reversible` checks that the migration can be undone, and
    `test_upgrading_a_milestone_1_database_keeps_its_rows` upgrades a database that already holds data.
 
-Migrations so far: `0001` (the initial schema) and `0002` (input rules on workflows and input files on jobs, added in
-place; existing rows get an empty list).
+Migrations so far: `0001` (the initial schema), `0002` (input rules on workflows and input files on jobs, added in
+place; existing rows get an empty list) and `0003` (the production pipeline's seven new tables; nothing existing is
+copied or rebuilt).
 
 The server refuses to start against a database that is older than the code, and says which command fixes it.
 

@@ -28,6 +28,12 @@ replaces the old one; don't rewrite history. Format: context, decision, conseque
 | [ADR-021](#adr-021-kaggle-runs-behind-the-local-worker) | Kaggle runs behind the local worker | Accepted (M3) |
 | [ADR-022](#adr-022-sdxl-with-diffusers-first-comfyui-later) | SDXL with diffusers first; ComfyUI later | Accepted (M3) |
 | [ADR-023](#adr-023-your-kaggle-sign-in-stays-with-the-kaggle-cli) | Your Kaggle sign-in stays with the Kaggle CLI | Accepted (M3) |
+| [ADR-024](#adr-024-ai-studio-is-a-request-inbox) | AI Studio is a request inbox | Accepted (M4) |
+| [ADR-025](#adr-025-versioned-drafts-a-storyboard-reuses-the-scripts-exact-words) | Versioned drafts; a storyboard reuses the script's exact words | Accepted (M4) |
+| [ADR-026](#adr-026-originality-checks-warn-the-operator-decides) | Originality checks warn; the operator decides | Accepted (M4) |
+| [ADR-027](#adr-027-the-creative-library-lives-in-the-database) | The creative library lives in the database | Accepted (M4) |
+| [ADR-028](#adr-028-an-editorial-checklist-guards-the-final-approval) | An editorial checklist guards the final approval | Accepted (M4) |
+| [ADR-029](#adr-029-claude-code-roles-a-skill-coordinates-subagents-write-and-review) | Claude Code roles: a skill coordinates, subagents write and review | Accepted (M4) |
 
 ADR-001 to ADR-014: decided 4 December 2026, Milestone 1. ADR-015 to ADR-020: 4 December 2026, Milestone 2.
 ADR-021 to ADR-023: 4 December 2026, Milestone 3.
@@ -499,4 +505,133 @@ credentials, and connecting an account is your decision.
 **Consequences.**
 - Setting up Kaggle takes a few steps only you can do (account, phone verification, sign-in, username).
 - Prompts and generated images live in your private Kaggle notebook versions, on Kaggle's servers.
+
+## ADR-024: AI Studio is a request inbox
+
+**Context.** The blueprint's "AI Studio" is a natural-language entry point. The command centre never calls an AI
+service (ADR-001); Claude Code works on your subscription, through the CLI.
+
+**Decision.**
+- A request names a channel, a title and a brief. Yours are **open** at once; Claude Code's **pitches** wait until you
+  accept or decline them in the Studio page.
+- Starting an open request creates its project (Claude Code may do this; so may you). When the project's video is
+  approved, the request is **done**.
+
+**Consequences.**
+- There is no chat box in the dashboard. Work starts when you ask Claude Code, for example "work on the open studio
+  requests"; the inbox keeps a record of what was asked, by whom and what became of it.
+
+## ADR-025: Versioned drafts; a storyboard reuses the script's exact words
+
+**Context.** The blueprint's data model has scripts with versions and sources, and scenes with dialogue and prompts.
+Its approval matrix lets drafts be created freely; generation needs approval. A video looks best when each picture
+appears as its part of the narration is spoken.
+
+**Decision.**
+- Scripts and storyboards are numbered versions that never change once written. A new version replaces the versions
+  still waiting for review. Each version is reviewed (`approve_script`, `approve_storyboard`; on by default, can be
+  switched off in `config/approval-policy.toml`, because they guard quality, not spending).
+- A storyboard's scenes are consecutive runs of the approved script's **exact words**; the server refuses any
+  difference. Words are counted the way the narration engine splits them (at whitespace), so the number of words in
+  each scene says where it starts in Kokoro's word timings.
+- `editing.vertical-short` v2 takes those timings and `scene_words`: each image appears as its first word is spoken, a
+  quarter of a second earlier after a pause, never before the previous scene ends.
+- A **production** turns an approved storyboard into jobs: `produce` creates the narration job and the image jobs (SDXL
+  in jobs of eight scenes, or placeholders); `render` collects the approved results in scene order. Every job still
+  waits for your approval and passes the spend and licence policy.
+- Length estimates use Kokoro's measured rate: 104 words took 35.4 s with the voice `af_heart`, 2.9 words a second
+  with the pauses.
+
+**Consequences.**
+- Exact scene timing without a speech recogniser or forced alignment.
+- The storyboard artist cannot reword the script; a newer approved script makes older storyboards stale (refused).
+- Producing again makes all of a production's jobs again. Narration is cheap; images cost Kaggle minutes. Redoing one
+  step only can come later.
+
+## ADR-026: Originality checks warn; the operator decides
+
+**Context.** YouTube's monetisation policies call templated, mass-produced content "inauthentic content" (the
+"repetitious content" guideline, renamed and clarified in July 2025): videos should not be interchangeable from one
+upload to the next. Its examples include narrated stories that differ only superficially, and its spam policy names
+reusing the same background music and similar AI imagery across many videos. Shorts are vertical or square videos of
+up to three minutes. The blueprint asks that templates never become low-value mass production, and that a human keeps
+the judgement. (Checked on 4 December 2026: [monetisation policies](https://support.google.com/youtube/answer/1311392),
+[July 2025 clarification](https://support.google.com/youtube/blog/356734251),
+[three-minute Shorts](https://support.google.com/youtube/answer/15424877).)
+
+**Decision.**
+- Each new script is compared with the latest script of every other project: the share of three-word phrases in common
+  (`near_copy` warning from 50%, `overlap` notice from 25%) and similar titles. On the same channel, an opening or a last
+  sentence already used by two earlier scripts is flagged as a template signature. Length is checked against the
+  channel's target and the three-minute limit.
+- The editorial checklist adds **music variety**: a warning when the same library track is in three or more other
+  projects of the channel.
+- Nothing is blocked: the findings are shown on the approval cards, and you confirm "it adds something new" on the
+  checklist.
+
+**Consequences.**
+- Plain, explainable measures that cost nothing to run. They miss a rewrite that uses different words, and pictures
+  are not compared yet; your judgement covers both.
+
+## ADR-027: The creative library lives in the database
+
+**Context.** Milestone 2 deferred background music to this milestone, so that every track carries a recorded licence.
+The Milestone 1 plan was one metadata file per item in `creative-library/`.
+
+**Decision.**
+- You add tracks in the dashboard (Library page): MP3 or WAV up to 50 MB, with the licence, whether commercial use is
+  allowed, the source address, the author, the credit line and the date you checked the licence. The file is sent as
+  the raw request body with its SHA-256 (no multipart dependency), checked like worker outputs, and served back inside
+  the sandboxing policy. Only you add or retire tracks; the agent can list and choose them.
+- The licence rules are the models' rules (`check_library_licence`): unknown is refused everywhere; non-commercial and
+  conditional are refused on monetised channels; monetised channels need a check date. They apply when a track is
+  added to a project (it is copied in as an approved `music` file) and again on every job that uses it.
+- Render v2 measures the narration and the track and sets the music a chosen number of dB below the voice (default
+  18), fades it, and turns it down further while the narration speaks.
+
+**Consequences.**
+- A form is easier than editing files, and the records sit in the database with an audit trail and the backups.
+- You vouch for each licence record; the command centre never downloads music.
+
+## ADR-028: An editorial checklist guards the final approval
+
+**Context.** The blueprint ends production with technical and editorial checks: "include a review checklist, but
+retain human judgement". YouTube asks creators to disclose realistic content that was meaningfully altered or
+generated (for example a realistic scene that never happened); animation, clearly unrealistic content and AI help with
+scripts do not need it. (Checked on 4 December 2026: [disclosing AI content](https://support.google.com/youtube/answer/14328491).)
+
+**Decision.**
+- Every finished video has a checklist. Automatic items are worked out afresh each time: export checks, approved script
+  and storyboard, sourced facts, originality, music variety, licences (with the credit line to publish). Five items
+  only you tick: facts match the sources, it adds something new, no third-party material without rights, nothing
+  misleading, suitable for the audience. You also decide whether the video needs YouTube's synthetic-content label;
+  the answer is stored for the upload (Milestone 6).
+- Approving the video is refused until the checklist is complete (in the approval service, not only in the dashboard).
+- The quality reviewer (Claude Code, or you) can add a report: a summary, findings and a recommendation. It informs;
+  it decides nothing.
+- Approving a pipeline video marks the project approved and its request done; rejecting it asks for changes.
+
+**Consequences.**
+- One more step for every video, including renders made by hand. Deliberately: whatever is approved may be uploaded
+  in Milestone 6.
+
+## ADR-029: Claude Code roles: a skill coordinates, subagents write and review
+
+**Context.** The blueprint lists agent roles; the plan starts with the Production Manager, Scriptwriter, Storyboard
+Artist and Quality Reviewer, working through the CLI (an MCP server later).
+
+**Decision.**
+- **Production Manager** is a skill (`.claude/skills/production-manager`), followed in your main conversation, because
+  it waits for your decisions. **Scriptwriter**, **Storyboard Artist** and **Quality Reviewer** are subagents
+  (`.claude/agents/`), each with a focused task and a fresh context.
+- All of them work through `uv run accc` with the agent token: they can draft, produce, render and report, never
+  approve or tick the checklist. Long texts go through JSON files in the git-ignored `drafts/` folder, so no shell has
+  to quote them. Wait commands give up after nine minutes (a Claude Code command must finish); `accc assets download`
+  lets the reviewer look at a video's frames without ever seeing a token.
+- The skill pre-allows its own `uv run accc` commands while it runs, like the `command-centre` skill. The project's
+  permission settings were not widened: that is your choice.
+
+**Consequences.**
+- Making a Short starts with one sentence to Claude Code; every decision still comes to you in the dashboard.
+- An MCP server is still deferred: the CLI covers every step.
 
