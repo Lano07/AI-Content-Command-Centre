@@ -1,0 +1,303 @@
+"""End to end: the real server, the real CLI (as the agent) and the real worker process.
+
+Run on its own with ``uv run pytest -m e2e`` (about 40 seconds). It starts
+``accc serve`` on a free port with a temporary home folder, so it never touches
+your own ``.env`` or ``data/``. Short leases make the crash test quick.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+REPO = Path(__file__).resolve().parents[2]
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, _, value = line.partition("=")
+            values[key.strip()] = value.strip()
+    return values
+
+
+def wait_for(check: Callable[[], Any], timeout: float, what: str, interval: float = 0.2) -> Any:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = check()
+        if result:
+            return result
+        time.sleep(interval)
+    raise AssertionError(f"timed out after {timeout}s waiting for {what}")
+
+
+@dataclass
+class CommandCentre:
+    home: Path
+    url: str
+    env: dict[str, str]
+    operator: httpx2.Client
+    csrf: str
+
+    def cli(self, *args: str, timeout: float = 60) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "accc", *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+
+    def cli_json(self, *args: str) -> Any:
+        result = self.cli(*args, "--json")
+        assert result.returncode == 0, result.stderr + result.stdout
+        return json.loads(result.stdout)
+
+    def start_worker(self, *args: str) -> subprocess.Popen[str]:
+        return subprocess.Popen(
+            [sys.executable, "-m", "accc", "worker", "--poll-interval", "0.5", *args],
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        response = self.operator.post(path, json=body, headers={"X-ACCC-CSRF": self.csrf})
+        assert response.status_code < 300, response.text
+        return response.json()
+
+    def approve(self, approval_id: str) -> None:
+        self.post(f"/api/approvals/{approval_id}/decision", {"decision": "approve"})
+
+    def job(self, job_id: str) -> dict[str, Any]:
+        response = self.operator.get(f"/api/jobs/{job_id}")
+        assert response.status_code == 200, response.text
+        return response.json()  # type: ignore[no-any-return]
+
+
+@pytest.fixture(scope="module")
+def centre(tmp_path_factory: pytest.TempPathFactory) -> Iterator[CommandCentre]:
+    home = tmp_path_factory.mktemp("accc-home")
+    shutil.copytree(REPO / "config", home / "config")
+    shutil.copytree(REPO / "workflows", home / "workflows")
+    shutil.copy(REPO / ".env.example", home / ".env.example")
+    port = free_port()
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("ACCC_", "ANTHROPIC_", "CLAUDE_CODE_USE_"))
+    }
+    env.update(
+        ACCC_HOME=str(home),
+        ACCC_PORT=str(port),
+        ACCC_LEASE_SECONDS="10",
+        ACCC_LEASE_SWEEP_SECONDS="1",
+        ACCC_HEARTBEAT_INTERVAL_SECONDS="2",
+        PYTHONUNBUFFERED="1",
+    )
+    init = subprocess.run(
+        [sys.executable, "-m", "accc", "init"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert init.returncode == 0, init.stderr + init.stdout
+    log = (home / "server.log").open("w", encoding="utf-8")
+    server = subprocess.Popen(
+        [sys.executable, "-m", "accc", "serve"], env=env, stdout=log, stderr=subprocess.STDOUT
+    )
+    url = f"http://127.0.0.1:{port}"
+    client = httpx2.Client(base_url=url, timeout=10)
+    try:
+
+        def healthy() -> bool:
+            assert server.poll() is None, (home / "server.log").read_text(encoding="utf-8")
+            try:
+                return client.get("/api/health").status_code == 200
+            except httpx2.TransportError:
+                return False
+
+        wait_for(healthy, 60, "the server to start")
+        token = read_env_file(home / ".env")["ACCC_OPERATOR_TOKEN"]
+        session = client.post("/api/auth/login", json={"token": token})
+        assert session.status_code == 200, session.text
+        yield CommandCentre(home, url, env, client, session.json()["csrf_token"])
+    finally:
+        client.close()
+        server.terminate()
+        try:
+            server.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            server.kill()
+        log.close()
+
+
+@pytest.fixture(scope="module")
+def project(centre: CommandCentre) -> dict[str, Any]:
+    channel = centre.post("/api/channels", {"name": "E2E Channel", "kind": "entertainment"})
+    return centre.cli_json(  # type: ignore[no-any-return]
+        "projects", "create", "--channel", channel["id"], "--title", "E2E short"
+    )
+
+
+def create_job(
+    centre: CommandCentre, project: dict[str, Any], workflow: str, *params: str
+) -> dict[str, Any]:
+    args = ["jobs", "create", "--project", project["id"], "--workflow", workflow]
+    for param in params:
+        args += ["-p", param]
+    job: dict[str, Any] = centre.cli_json(*args)
+    assert job["status"] == "awaiting_approval", job
+    return job
+
+
+def test_operator_agent_and_worker(centre: CommandCentre, project: dict[str, Any]) -> None:
+    image = create_job(
+        centre,
+        project,
+        "mock.placeholder-image",
+        "prompt=a lighthouse at dusk",
+        "width=64",
+        "height=96",
+        "simulate_seconds=0",
+    )
+    voice = create_job(
+        centre,
+        project,
+        "mock.narration",
+        "text=The lighthouse keeper waves. Night falls.",
+        "simulate_seconds=0",
+    )
+
+    # The agent cannot approve: only the operator's session can.
+    agent_token = read_env_file(centre.home / ".env")["ACCC_AGENT_TOKEN"]
+    refused = httpx2.post(
+        f"{centre.url}/api/approvals/{image['approval_id']}/decision",
+        json={"decision": "approve"},
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+    assert refused.status_code == 403
+    for job in (image, voice):
+        centre.approve(job["approval_id"])
+
+    worker = centre.cli("worker", "--exit-when-idle", "--poll-interval", "0.5", timeout=120)
+    assert worker.returncode == 0, worker.stdout + worker.stderr
+    for job in (image, voice):
+        waited = centre.cli("jobs", "wait", job["id"], "--timeout", "30", "--json")
+        assert waited.returncode == 0, waited.stdout + waited.stderr
+        assert json.loads(waited.stdout)["status"] == "completed"
+
+    assets = centre.operator.get("/api/assets", params={"project_id": project["id"]}).json()
+    assert sorted(a["media_type"] for a in assets) == [
+        "application/x-subrip",
+        "audio/wav",
+        "image/png",
+    ]
+    png = next(a for a in assets if a["media_type"] == "image/png")
+    content = centre.operator.get(png["content_url"]).content
+    assert content.startswith(PNG_SIGNATURE)
+    assert hashlib.sha256(content).hexdigest() == png["sha256"]
+
+    reviews = centre.operator.get("/api/approvals", params={"status": "pending"}).json()
+    assert {r["action"] for r in reviews} == {"accept_result"}
+    for review in reviews:
+        centre.approve(review["id"])
+    statuses = {
+        a["status"]
+        for a in centre.operator.get("/api/assets", params={"project_id": project["id"]}).json()
+    }
+    assert statuses == {"approved"}
+
+    overview = centre.cli_json("status")
+    assert overview["job_counts"]["completed"] >= 2
+    assert overview["pending_approvals"] == 0
+
+
+def test_a_crashed_worker_loses_its_job_to_the_next_worker(
+    centre: CommandCentre, project: dict[str, Any]
+) -> None:
+    job = create_job(
+        centre,
+        project,
+        "mock.placeholder-image",
+        "prompt=slow scene",
+        "width=64",
+        "height=64",
+        "simulate_seconds=6",
+    )
+    centre.approve(job["approval_id"])
+    worker = centre.start_worker()
+    try:
+        wait_for(lambda: centre.job(job["id"])["status"] == "running", 20, "the job to run")
+    finally:
+        worker.kill()  # no goodbye: the lease simply stops being renewed
+        worker.wait(timeout=10)
+
+    requeued = wait_for(
+        lambda: (j := centre.job(job["id"]))["status"] == "queued" and j,
+        30,
+        "the lease to expire",
+    )
+    assert any("lease expired" in e["message"] for e in requeued["events"])
+
+    rerun = centre.cli("worker", "--exit-when-idle", "--poll-interval", "0.5", timeout=120)
+    assert rerun.returncode == 0, rerun.stdout
+    finished = centre.job(job["id"])
+    assert finished["status"] == "completed"
+    assert finished["attempt"] == 2
+
+
+def test_cancelling_a_running_job_stops_the_worker(
+    centre: CommandCentre, project: dict[str, Any]
+) -> None:
+    job = create_job(
+        centre,
+        project,
+        "mock.placeholder-image",
+        "prompt=never mind",
+        "width=64",
+        "height=64",
+        "simulate_seconds=30",
+    )
+    centre.approve(job["approval_id"])
+    worker = centre.start_worker("--exit-when-idle")
+    try:
+        wait_for(lambda: centre.job(job["id"])["status"] == "running", 20, "the job to run")
+        cancelled = centre.cli("jobs", "cancel", job["id"], "--reason", "changed my mind")
+        assert cancelled.returncode == 0, cancelled.stdout + cancelled.stderr
+        output, _ = worker.communicate(timeout=20)  # stops at its next heartbeat
+    finally:
+        if worker.poll() is None:
+            worker.kill()
+    assert worker.returncode == 0, output
+    final = centre.job(job["id"])
+    assert final["status"] == "cancelled"
+    assert final["cancel_reason"] == "changed my mind"
+    assert final["assets"] == []

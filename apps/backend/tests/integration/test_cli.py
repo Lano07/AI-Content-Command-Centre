@@ -1,0 +1,107 @@
+"""The `accc` command line, run in-process with Typer's test runner."""
+
+from __future__ import annotations
+
+import shutil
+import socket
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from accc.cli import app
+from accc.cli.agent import _parse_params
+from accc.config import get_settings, load_settings
+from accc.database.migrate import current_revision, head_revision
+from accc.database.session import Database
+
+REPO = Path(__file__).resolve().parents[4]
+runner = CliRunner()
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@pytest.fixture
+def cli_home(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    shutil.copy(REPO / ".env.example", home / ".env.example")
+    monkeypatch.setenv("ACCC_HOME", str(home))
+    monkeypatch.setenv("ACCC_PORT", str(free_port()))
+    get_settings.cache_clear()
+    yield home
+    get_settings.cache_clear()
+
+
+def test_version() -> None:
+    result = runner.invoke(app, ["version"])
+    assert result.exit_code == 0
+    assert result.output.startswith("accc ")
+
+
+def test_init_sets_everything_up_without_printing_secrets(cli_home: Path) -> None:
+    result = runner.invoke(app, ["init"])
+    assert result.exit_code == 0, result.output
+    settings = load_settings(home=cli_home)
+    assert settings.secret_problems() == []
+    for secret in (settings.operator_token, settings.agent_token, settings.worker_token):
+        assert secret is not None
+        assert secret.get_secret_value() not in result.output
+    db = Database(settings.sqlalchemy_url)
+    try:
+        assert current_revision(db.engine) == head_revision()
+    finally:
+        db.dispose()
+    assert "registries synchronised" in result.output
+    again = runner.invoke(app, ["init"])  # safe to run twice
+    assert again.exit_code == 0
+    assert load_settings(home=cli_home).operator_token == settings.operator_token
+
+
+def test_doctor_fails_when_paid_claude_billing_is_configured(
+    cli_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner.invoke(app, ["init"])
+    clean = runner.invoke(app, ["doctor"])
+    assert "[  OK] zero-spend" in clean.output
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-placeholder-for-test")
+    flagged = runner.invoke(app, ["doctor"])
+    assert flagged.exit_code == 1
+    assert "[FAIL] zero-spend" in flagged.output
+    assert "ANTHROPIC_API_KEY is set (environment)" in flagged.output
+    assert "sk-ant-placeholder-for-test" not in flagged.output
+
+
+def test_registry_check(cli_home: Path) -> None:
+    result = runner.invoke(app, ["registry", "check"])
+    assert result.exit_code == 0, result.output
+    assert "registry files are valid" in result.output
+    assert "run_generation=required" in result.output
+    (cli_home / "workflows" / "broken.json").write_text("{", encoding="utf-8")
+    broken = runner.invoke(app, ["registry", "check"])
+    assert broken.exit_code == 1
+    assert "invalid JSON" in broken.output
+
+
+def test_agent_commands_explain_when_the_server_is_down(cli_home: Path) -> None:
+    runner.invoke(app, ["init"])
+    result = runner.invoke(app, ["jobs", "list"])
+    assert result.exit_code == 1
+    assert "cannot reach the command centre" in result.output
+
+
+def test_parameters_from_the_command_line() -> None:
+    values = _parse_params(
+        ["width=64", "prompt=a fox in the snow", "seed=null", "loud=true", 'name="42"'],
+        '{"height": 96, "width": 1}',
+    )
+    assert values == {
+        "height": 96,
+        "width": 64,
+        "prompt": "a fox in the snow",
+        "seed": None,
+        "loud": True,
+        "name": "42",
+    }
