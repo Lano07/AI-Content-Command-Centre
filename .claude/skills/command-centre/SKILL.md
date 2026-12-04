@@ -88,6 +88,17 @@ again once.
 - Both workflows run on the `local-cpu` provider. If a job is refused with `provider_disabled`, the operator has
   not switched it on yet (Providers page); do not try another provider.
 
+### AI scene images (Milestone 3)
+
+- Workflow `image.sdxl-scenes` runs on Kaggle (`kaggle-free`): `scenes` is a list, one prompt per scene (1-8),
+  for example `-p scenes="a red fox at the treeline at dawn" -p scenes="fresh snow, the fox leaps"` (repeating
+  `-p` makes a list; a JSON list works too). Optional `style`
+  (added to every scene), `negative_prompt`, `size` (`768x1344` by default), `steps`, `guidance`, `seed`.
+- Put all of a video's scenes in one job: each Kaggle run takes a few minutes to start.
+- It needs the operator's Kaggle sign-in, `ACCC_KAGGLE_USERNAME` and the provider switched on. If the job fails with
+  `kaggle_not_signed_in`, `kaggle_no_gpu` or `kaggle_no_internet`, tell the operator what the error message says;
+  never try to sign in or fix credentials yourself.
+
 ## 4. Follow it to the end
 
 ```bash

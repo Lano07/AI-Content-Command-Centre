@@ -23,7 +23,7 @@ Snapshot: **4 December 2026**. Sources were checked on that date.
 | :- | :- | :- | :- | :- | :- | :- | :- |
 | `mock` | Mock worker (placeholder media) | local | `http_pull` | free | available | 2026-12-04 | this repository (`accc_worker/handlers/mock.py`) |
 | `local-cpu` | Local CPU worker (Kokoro narration, FFmpeg rendering) | local | `http_pull` | free | available | 2026-12-04 | your own computer; no external service |
-| `kaggle-free` | Kaggle notebooks (free GPU quota) | remote | `kaggle_api` | free | planned (M3) | 2026-12-04 | [Kaggle notebooks docs](https://www.kaggle.com/docs/notebooks) |
+| `kaggle-free` | Kaggle notebooks (free GPU quota) | remote | `kaggle_api` | free | available | 2026-12-04 | [Kaggle notebooks docs](https://www.kaggle.com/docs/notebooks) |
 | `colab-free` | Google Colab (free tier) | remote | `folder` | free | planned (M3) | 2026-12-04 | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
 | `hf-zerogpu` | Hugging Face ZeroGPU Space (free account) | remote | none | free | planned | 2026-12-04 | [ZeroGPU docs](https://huggingface.co/docs/hub/spaces-zerogpu) |
 | `comfy-partner-nodes` | ComfyUI Partner Nodes (formerly API nodes) | remote | none | paid | excluded | 2026-12-04 | [Comfy docs: Partner Nodes](https://docs.comfy.org/tutorials/partner-nodes/overview) |
@@ -34,8 +34,9 @@ Snapshot: **4 December 2026**. Sources were checked on that date.
 - **`local-cpu`**: runs on your computer, so there is no quota. Kokoro runs in its own isolated environment
   (`tools/kokoro`); FFmpeg is your installed copy. It offers the `audio` and `editing` capabilities.
 - **`kaggle-free`**: about 30 GPU hours per week (the number varies; see your account settings), 12-hour
-  sessions, T4 or P100 GPUs. Phone verification is needed for GPU and internet access. Milestone 3 candidate for
-  unattended batches driven by the official Kaggle API, with no inbound connection to your PC.
+  sessions, T4 or P100 GPUs. Phone verification is needed for GPU and internet access. Since Milestone 3, image jobs
+  run as private, headless notebook versions pushed by the official Kaggle CLI; results are downloaded, so nothing
+  connects to your PC. It offers the `image` capability. Needs your Kaggle sign-in and `ACCC_KAGGLE_USERNAME`.
 - **`colab-free`**: at most 12 hours per session; GPUs are not guaranteed and the limits are not published. The
   free tier forbids remote proxies, web UIs and distributed workers. Milestone 3 candidate: you start the notebook
   yourself, and it runs a finite batch of jobs headlessly, exchanging files through a Google Drive folder.
@@ -59,7 +60,7 @@ licence is refused everywhere.
 | `mock-voice` | Mock narration (tones and timed captions) | audio | this repository | none (no weights) | allowed | 2026-12-04 | this repository |
 | `kokoro-82m` | Kokoro-82M text-to-speech | audio | MIT (kokoro-onnx) | Apache-2.0 | allowed | 2026-12-04 | [model card](https://huggingface.co/hexgrad/Kokoro-82M), [kokoro-onnx](https://pypi.org/project/kokoro-onnx/) |
 | `faster-whisper` | faster-whisper speech recognition | transcription | not reviewed | not reviewed | unknown | — | [PyPI](https://pypi.org/project/faster-whisper/) |
-| `sdxl-base-1.0` | Stable Diffusion XL base 1.0 | image | depends on the runner | CreativeML Open RAIL++-M | allowed | 2026-12-04 | [model card](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) |
+| `sdxl-base-1.0` | Stable Diffusion XL base 1.0 | image | Apache-2.0 (diffusers 0.43) | CreativeML Open RAIL++-M | allowed | 2026-12-04 | [model card](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) |
 | `flux2-klein-4b` | FLUX.2 [klein] 4B | image | depends on the runner | Apache-2.0 | allowed | 2026-12-04 | [Black Forest Labs](https://bfl.ai/models/flux-2-klein) |
 | `flux2-klein-9b` | FLUX.2 [klein] 9B | image | depends on the runner | not recorded | non_commercial | 2026-12-04 | [Black Forest Labs](https://bfl.ai/models/flux-2-klein) |
 | `wan2.2-ti2v-5b` | Wan 2.2 TI2V-5B | video | depends on the runner | Apache-2.0 (per model card) | allowed | 2026-12-04 | [model card](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) |
@@ -71,9 +72,12 @@ licence is refused everywhere.
   phonemizer and the bundled espeak-ng library are GPL-3.0; they stay inside that environment.
 - **`faster-whisper`**: deferred to Milestone 7 (imported footage). Its code and weight licences have not been
   reviewed, so the policy refuses it until both are checked and recorded.
-- **`sdxl-base-1.0`**: Milestone 3 benchmark candidate. Commercial use is allowed with use-based restrictions.
-  The runner's code licence (ComfyUI or diffusers) is recorded when it is integrated.
-- **`flux2-klein-4b`**: Milestone 3 benchmark candidate (roughly 8–13 GB of GPU memory).
+- **`sdxl-base-1.0`**: the first cloud image model (Milestone 3), run with diffusers on a Kaggle T4 in fp16. Public
+  and ungated (a 7.1 GB download per run). Commercial use is allowed with the licence's use-based restrictions
+  (no harmful or deceptive uses).
+- **`flux2-klein-4b`**: still a candidate: ungated and Apache-2.0, but about 24 GB of files and made for bf16, which
+  the T4 lacks. It waits for a benchmark on your Kaggle account (ADR-022). The newer "flux-3-image-klein" is not
+  listed: it is gated under a community licence with unclear commercial terms.
 - **`flux2-klein-9b`**: listed only so the policy refuses it on monetised channels. Prefer the 4B variant.
 - **`wan2.2-ti2v-5b`**: a later experiment; it needs offloading on 16 GB GPUs. Re-check the licence file before use.
 - **`ltx-2.5`**: free commercial use only for entities under $10M annual revenue, and not an open-source licence.
@@ -92,6 +96,10 @@ Each is refused unless its size and SHA-256 match.
 The Kokoro environment itself (kokoro-onnx 0.6.1, onnxruntime 1.32, numpy 2.5 and their dependencies) is pinned by
 `tools/kokoro/uv.lock`. Licences, checked 4 December 2026: kokoro-onnx MIT, onnxruntime MIT, espeakng-loader MIT
 (it bundles espeak-ng, GPL-3.0), phonemizer GPL-3.0+.
+
+The Kaggle CLI environment (kaggle 2.2.5, Apache-2.0, with `six`, MIT, which kaggle 2.2.5 imports without declaring)
+is pinned by `tools/kaggle/uv.lock`. On Kaggle, the notebook installs diffusers 0.43.0 (Apache-2.0) and its helpers
+(transformers, accelerate, safetensors: Apache-2.0), keeping Kaggle's own torch.
 
 ## Adding or changing a provider or model
 

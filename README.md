@@ -4,10 +4,10 @@ A local control plane for making video content with AI, run by one person on a W
 Agents (Claude Code) and workers **request** work; you **approve** it in a dashboard. Only free tools and free
 tiers are used, and a policy in the code refuses anything paid.
 
-**Status: Milestone 2.** Real narration and real vertical videos, made on your laptop's CPU: Kokoro turns a script
-into natural English speech with timed captions, and FFmpeg renders scene images, narration and captions into a
-checked 1080×1920 Short. Every step waits for your approval and is recorded. Scene images are still placeholders
-until Milestone 3 (a free cloud GPU). See the [implementation plan](docs/implementation-plan.md).
+**Status: Milestone 3.** Real AI scene images, real narration and real vertical videos, all free: SDXL makes the
+scene images on Kaggle's free GPUs (in private notebook runs your computer sends and collects), Kokoro turns a script
+into natural speech with timed captions on your CPU, and FFmpeg renders everything into a checked 1080×1920 Short.
+Every step waits for your approval and is recorded. See the [implementation plan](docs/implementation-plan.md).
 
 ## What you need
 
@@ -84,6 +84,24 @@ uv run accc tools install
 Then start the server as usual. It upgrades your database first (after saving a backup in `data/backups/`), and
 your channels, projects and files stay as they are.
 
+### Kaggle, for AI scene images (optional; only you can connect your account)
+
+```powershell
+uv run accc tools install kaggle
+tools\kaggle\.venv\Scripts\kaggle.exe auth login
+```
+
+Then:
+
+1. On kaggle.com, verify your phone number (Settings). Kaggle requires it before notebooks may use a GPU and the
+   internet.
+2. Add your Kaggle username to `.env`: `ACCC_KAGGLE_USERNAME=yourname` (it is not a secret; your sign-in stays with
+   the Kaggle CLI and the command centre never reads it).
+3. Start the server and, in the dashboard, **Providers** → "Kaggle notebooks (free GPU quota)" → **Switch on**.
+
+Kaggle gives about 30 free GPU hours a week. Each job takes a few minutes to start (queue, set-up, model download),
+so put several scenes in one job.
+
 ## Run it
 
 1. **Start the command centre** (first terminal):
@@ -112,8 +130,11 @@ your channels, projects and files stay as they are.
 1. **Channels**: create a channel, for example "Test channel". **Projects**: create a project in it.
 2. In the project, request **"Narration with Kokoro"**: paste a short script (two or three sentences) and pick a
    voice.
-3. Request two or three **"Placeholder scene image"** jobs, one per scene.
-4. **Approvals**: approve the requests. The worker runs them (narration takes a few seconds).
+3. Request **"Scene images with SDXL (Kaggle GPU)"** and write one scene per line, for example
+   "a red fox at the edge of a snowy forest at dawn". (No Kaggle yet? Request a few "Placeholder scene image" jobs
+   instead.)
+4. **Approvals**: approve the requests. The worker runs them: narration takes seconds, the Kaggle images a few
+   minutes (the job page shows "waiting in Kaggle's queue" and "running on Kaggle").
 5. **Approvals** again: listen to the narration, look at the images, and approve the results. Only approved
    files can go into a video.
 6. Back in the project, request **"Vertical Short (1080x1920)"**. Under *Input files*, tick the images in the order
@@ -127,14 +148,16 @@ The same from the command line, acting as the agent (the server must be running)
 ```bash
 uv run accc projects create --channel <channel-id> --title "Fox short"
 uv run accc jobs create --project <project-id> --workflow voice.kokoro-narration -p text="A fox steps into the snow."
-uv run accc jobs create --project <project-id> --workflow mock.placeholder-image -p prompt="a fox in the snow"
+uv run accc jobs create --project <project-id> --workflow image.sdxl-scenes \
+    -p scenes="a red fox at the treeline at dawn" -p scenes="fresh snow, the fox leaps"
 # after you approve the requests and their results:
 uv run accc assets list --project <project-id> --status approved
 uv run accc jobs create --project <project-id> --workflow editing.vertical-short \
     --input images=<image-id> --input narration=<wav-id> --input captions=<srt-id>
 ```
 
-Every job waits for your approval in the dashboard: the agent can request, but never approve.
+Repeating `-p scenes=...` makes a list, one scene each (easier than typing JSON in PowerShell). Every job waits for
+your approval in the dashboard: the agent can request, but never approve.
 
 ## Working with Claude Code
 
@@ -152,6 +175,7 @@ job, and you approve it in the dashboard. The guard rails and their limits are d
 | `uv run accc serve` | Starts the command centre (API and dashboard). |
 | `uv run accc worker` | Starts the worker (mock media, Kokoro narration, FFmpeg rendering). `--once` runs one job; `--exit-when-idle` stops when the queue is empty. |
 | `uv run accc tools install` | Sets up Kokoro: the isolated environment and its checked model files. |
+| `uv run accc tools install kaggle` | Installs the Kaggle CLI for image jobs on Kaggle (you then sign in yourself). |
 | `uv run accc tools check` | Shows which engines are ready on this computer (`--verify` re-checks model files). |
 | `uv run accc doctor` | Checks this computer and the configuration, and changes nothing. |
 | `uv run accc status` | Job counts, pending approvals and workers (needs the server). |

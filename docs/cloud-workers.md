@@ -20,14 +20,15 @@ uv run accc-worker selftest            # check the mock handlers without a serve
 ```
 
 `accc worker` reads the worker token from `.env` and passes it to the worker through an environment variable, never
-the command line. It takes jobs for the `mock` and `local-cpu` providers and offers only the engines that are
-ready on this computer:
+the command line. It takes jobs for the `mock`, `local-cpu` and `kaggle-free` providers and offers only the engines
+that are ready on this computer:
 
 | Engine | Workflows | Needs |
 | :- | :- | :- |
 | `mock` | `mock.placeholder-image`, `mock.narration` | nothing: placeholder PNG, tone WAV and SRT, no GPU, no network |
 | `kokoro` | `voice.kokoro-narration` | `uv run accc tools install` (isolated environment + model files) |
 | `ffmpeg` | `editing.vertical-short` | FFmpeg with `drawtext`, `zoompan`, `loudnorm`, `ebur128`, `libx264` and `aac` (full builds have them; Windows: `winget install Gyan.FFmpeg`), and a bold font |
+| `diffusers` | `image.sdxl-scenes` (runs on Kaggle) | `uv run accc tools install kaggle`, your Kaggle sign-in, and `ACCC_KAGGLE_USERNAME` in `.env` |
 
 An engine that is not ready is simply not offered, so its jobs wait in the queue instead of failing.
 
@@ -145,7 +146,7 @@ transport is used: a transport only has to implement `claim`, `heartbeat`, `uplo
 | :- | :- | :- |
 | `http_pull` | Workers on the Acer, through `/api/worker/*` | Milestone 1 (now) |
 | `folder` | Google Colab: job bundles and results in a Google Drive folder | Milestone 3 (planned) |
-| `kaggle_api` | Kaggle notebooks, pushed and collected with the official Kaggle API | Milestone 3 (planned) |
+| `kaggle_api` | Kaggle notebooks, pushed and collected with the official Kaggle CLI | Milestone 3 (now) |
 
 A notebook in the cloud cannot reach a PC behind a home router without a tunnel, and Colab's free tier forbids
 tunnels, so cloud notebooks exchange files instead of calling the API. The manifest format stays the same. How
@@ -164,6 +165,26 @@ the peaks, measure again, correct), writes the FFmpeg filter graph to a file (sc
 `drawtext` captions, audio padded to the video's length), renders, then checks the result with ffprobe and a
 second loudness measurement. It returns `video.mp4` and `report.json`, or fails with `validation_failed` and the
 list of failed checks. See ADR-018.
+
+## Kaggle (Milestone 3)
+
+Image jobs run on Kaggle's free GPUs while the worker on the Acer holds the lease (ADR-021):
+
+1. The handler builds a private, headless Kaggle **script**: `accc_worker/remote/sdxl_scenes.py` with the job's
+   settings embedded (prompts, size, steps, seed, model, pinned packages), plus `kernel-metadata.json` with a T4 GPU
+   and internet on.
+2. `kaggle kernels push` sends it as a new version of one notebook, `accc-scene-images`, in your account.
+3. Every 20 seconds `kaggle kernels status` shows queued, running, complete or error; heartbeats keep the lease.
+4. On completion `kaggle kernels output` downloads `scene_NN.png` and `result.json`. The images are used only if
+   `result.json` names this job and attempt, and each must be a real PNG.
+5. The images, with their seeds, go back through the normal upload and checks; the job's metrics record the GPU,
+   peak GPU memory and seconds per image.
+
+On Kaggle the script installs diffusers 0.43.0 with a constraint that keeps Kaggle's own torch, loads SDXL in fp16
+from `safetensors` files only, makes one image per scene, and writes `result.json` (or an error code: `out_of_memory`,
+`no_gpu`, `no_internet`, `install_failed` or `failed`). Failure codes on the worker: `kaggle_not_signed_in`,
+`kaggle_push_refused`, `kaggle_out_of_memory`, `kaggle_no_gpu`, `kaggle_no_internet`, `kaggle_install_failed` (not
+retried), and `kaggle_run_failed`, `kaggle_stale`, `kaggle_cli_failed`, `kaggle_output_missing` (retried).
 
 ## Rules for cloud notebooks (Milestone 3)
 

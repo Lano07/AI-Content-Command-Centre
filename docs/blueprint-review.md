@@ -245,6 +245,17 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 
 ---
 
+## 6a. Found while building Milestone 3 (checked 4 December 2026)
+
+- **Kaggle CLI 2.2.5** signs in with `kaggle auth login` (browser) or its own token file; it can push a private script
+  with a chosen accelerator (`NvidiaTeslaT4`) and a time limit, report status and download outputs. It imports `six`
+  without declaring it, so our pinned environment adds it.
+- **torch 2.15** builds target CUDA 13, which dropped Pascal GPUs: Kaggle's P100 cannot run it. The notebook keeps
+  Kaggle's own torch and asks for a T4.
+- **A newer FLUX image model ("flux-3-image-klein")** exists, gated under a community licence. Not used.
+- **FLUX.2 [klein] 4B** is ungated and Apache-2.0 but about 24 GB of files and made for bf16 (the T4 has no bf16).
+  SDXL base 1.0 (ungated, 7.1 GB fp16) is the first cloud model; see `decisions.md`, ADR-022.
+
 ## 7. What the blueprint gets right (kept as-is)
 
 - Control plane on the Acer, compute plane on temporary free GPUs.

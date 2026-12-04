@@ -29,7 +29,8 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
    `non_commercial` and `conditional` models are refused on monetised channels.
 6. **Private by default.** Uploads are private; public visibility needs its own approval.
 7. **Ask first** before destructive changes, connecting external accounts, OAuth grants,
-   creating repositories, or anything whose cost is uncertain.
+   creating repositories, or anything whose cost is uncertain. Never run `kaggle auth ...`
+   (signing in is the operator's), never print a Kaggle token, never read `~/.kaggle/`.
 
 ## Layout
 
@@ -42,6 +43,7 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
 | `config/approval-policy.toml` | Which actions need approval (locked ones always do) |
 | `config/tools.toml` | Model files `accc tools install` downloads, with size, SHA-256 and licence |
 | `tools/kokoro/` | Isolated environment for Kokoro narration (pinned by its own `uv.lock`; never import it from `accc`) |
+| `tools/kaggle/` | Isolated Kaggle CLI for image jobs on Kaggle's free GPUs (`accc_worker/remote/` holds the script run there) |
 | `workflows/<engine>/<name>.vN.json` | Versioned workflow definitions; immutable once registered |
 | `channels/`, `creative-library/` | Channel profile templates; creative library metadata |
 | `tests/e2e/` | End-to-end test: real server, CLI and worker processes |
@@ -59,6 +61,8 @@ uv run accc projects create --channel <id> --title "..." --brief "..."
 uv run accc jobs create --project <id> --workflow mock.placeholder-image \
     --title "Scene 1" -p prompt="a fox in the snow" -p width=1080 -p height=1920
 uv run accc jobs create --project <id> --workflow voice.kokoro-narration -p text="..."
+uv run accc jobs create --project <id> --workflow image.sdxl-scenes \
+    -p scenes="scene one" -p scenes="scene two"      # repeated -p makes a list; runs on Kaggle
 uv run accc assets list --project <id> --status approved   # only approved files can be inputs
 uv run accc jobs create --project <id> --workflow editing.vertical-short \
     --input images=<asset-id> --input narration=<asset-id> --input captions=<asset-id>

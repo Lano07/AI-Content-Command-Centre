@@ -25,8 +25,12 @@ replaces the old one; don't rewrite history. Format: context, decision, conseque
 | [ADR-018](#adr-018-the-worker-validates-every-export-before-returning-it) | The worker validates every export before returning it | Accepted (M2) |
 | [ADR-019](#adr-019-migrations-change-sqlite-tables-in-place) | Migrations change SQLite tables in place | Accepted (M2) |
 | [ADR-020](#adr-020-deferred-from-milestone-2) | Deferred from Milestone 2 | Accepted (M2) |
+| [ADR-021](#adr-021-kaggle-runs-behind-the-local-worker) | Kaggle runs behind the local worker | Accepted (M3) |
+| [ADR-022](#adr-022-sdxl-with-diffusers-first-comfyui-later) | SDXL with diffusers first; ComfyUI later | Accepted (M3) |
+| [ADR-023](#adr-023-your-kaggle-sign-in-stays-with-the-kaggle-cli) | Your Kaggle sign-in stays with the Kaggle CLI | Accepted (M3) |
 
 ADR-001 to ADR-014: decided 4 December 2026, Milestone 1. ADR-015 to ADR-020: 4 December 2026, Milestone 2.
+ADR-021 to ADR-023: 4 December 2026, Milestone 3.
 
 ---
 
@@ -429,4 +433,70 @@ forbid dropping `workflows` while jobs refer to it. On a real database, `accc se
 
 **Consequences.**
 - M2 stays small: one isolated ML tool, FFmpeg, and no new tables beyond the input columns.
+
+## ADR-021: Kaggle runs behind the local worker
+
+**Context.** A notebook in the cloud cannot reach the Acer, and the worker protocol expects a worker that holds a
+lease and reports back within minutes. Kaggle runs can wait in a queue, install packages and download a 7 GB model
+before the first image.
+
+**Decision.**
+- The worker on the Acer claims the job as usual and keeps its lease alive with heartbeats. Its handler for the
+  `diffusers` engine sends the work to Kaggle and waits; the runner then uploads, checks and completes as for any
+  local job.
+- Each job becomes a new version of one private, headless Kaggle **script** (`accc-scene-images`), pushed with the
+  official CLI with a T4 GPU and internet on. The job's settings are embedded in the script (base64 JSON), so no
+  dataset upload is needed for prompt-only jobs. One notebook with a version per job keeps your Kaggle account tidy
+  and its version history is a record of every run.
+- The handler polls `kaggle kernels status` every 20 seconds, then downloads the output and uses it only if
+  `result.json` names this job and attempt; an earlier run's output is ignored.
+- A failed run reports a code: out of memory, no GPU or no internet (phone verification), and failed installs fail
+  the job for good, with a hint; anything else is retried within the job's attempts.
+
+**Consequences.**
+- No tunnel, no inbound connection, nothing running on Kaggle between jobs.
+- Each job pays Kaggle's start-up cost (queue, package install, model download: a few minutes). Several scenes per
+  job (up to 8) spread that cost.
+- Cancelling a job stops the waiting on the Acer; the Kaggle CLI cannot stop a run, so it finishes and its output is
+  ignored.
+
+## ADR-022: SDXL with diffusers first; ComfyUI later
+
+**Context.** The plan named SDXL and FLUX.2 [klein] 4B as candidates for a free T4 and ComfyUI as a possible runner.
+Checked on 4 December 2026: SDXL base 1.0 is public and ungated (OpenRAIL++-M, a 7.1 GB fp16 download) and runs on a
+T4 in fp16; FLUX.2 [klein] 4B is Apache-2.0 and ungated but about 24 GB of files and made for bf16, which the T4 lacks;
+the newer FLUX image model ("flux-3-image-klein") is gated under a community licence. The newest torch builds
+(CUDA 13) no longer support Kaggle's older P100 GPUs.
+
+**Decision.**
+- The first cloud workflow is `image.sdxl-scenes` v1: SDXL base 1.0 through diffusers 0.43 (pinned), fp16, on a
+  T4 (`NvidiaTeslaT4`), 768×1344 by default (SDXL's native vertical size).
+- The notebook installs diffusers and its helpers with a pip constraint that keeps **Kaggle's own torch**, so a
+  CUDA 13 build is never pulled in.
+- Only `safetensors` weights are loaded (they cannot run code); a test-only switch allows the tiny CPU test model.
+- FLUX.2 [klein] 4B waits for a benchmark on your Kaggle account; the flux-3 model is not used (gated, unclear
+  commercial terms). ComfyUI waits too, and its partner-node check (refusing paid API nodes) arrives with it.
+
+**Consequences.**
+- The first real run on your account produces the T4 benchmark the plan asked for: each job records the GPU, peak
+  GPU memory and seconds per image in its metrics.
+- Adding FLUX later is a new workflow version and a model entry, not a new mechanism.
+
+## ADR-023: Your Kaggle sign-in stays with the Kaggle CLI
+
+**Context.** Running jobs on Kaggle needs your Kaggle account. The command centre must never hold or show your
+credentials, and connecting an account is your decision.
+
+**Decision.**
+- The Kaggle CLI lives in its own environment (`tools/kaggle`, kaggle 2.2.5 pinned) and finds your sign-in itself
+  (`kaggle auth login`, or its own token file). The worker passes no credential and reads none.
+- Your Kaggle **username** (not a secret) goes in `.env` as `ACCC_KAGGLE_USERNAME`; the provider stays off until you
+  switch it on in the dashboard.
+- Notebooks are private, contain no secrets, and download only public packages and the public model.
+- Guard rails: Claude Code may not read your `.kaggle` folder or run `kaggle auth print-access-token`, and must ask
+  before any `kaggle ... auth` or `kernels delete` command.
+
+**Consequences.**
+- Setting up Kaggle takes a few steps only you can do (account, phone verification, sign-in, username).
+- Prompts and generated images live in your private Kaggle notebook versions, on Kaggle's servers.
 
