@@ -6,7 +6,7 @@
  * again with the full schema, so this only needs to be helpful, not complete.
  */
 
-export type FieldKind = "text" | "textarea" | "integer" | "number" | "boolean" | "select" | "json";
+export type FieldKind = "text" | "textarea" | "lines" | "integer" | "number" | "boolean" | "select" | "json";
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 export interface Field {
@@ -19,6 +19,8 @@ export interface Field {
   options: JsonValue[];
   min?: number;
   max?: number;
+  /** For "lines" (a list of strings): how many lines are allowed. */
+  maxItems?: number;
   defaultValue: JsonValue | undefined;
 }
 
@@ -48,6 +50,9 @@ function kindOf(schema: Schema, types: string[]): FieldKind {
       return "number";
     case "boolean":
       return "boolean";
+    case "array":
+      // A list of strings is written one per line; any other list stays JSON.
+      return isSchema(schema.items) && typesOf(schema.items).includes("string") ? "lines" : "json";
     default:
       return "json";
   }
@@ -76,6 +81,7 @@ export function fieldsFromSchema(schema: unknown): Field[] {
         options,
         min: typeof value.minimum === "number" ? value.minimum : undefined,
         max: typeof value.maximum === "number" ? value.maximum : undefined,
+        maxItems: typeof value.maxItems === "number" ? value.maxItems : undefined,
         defaultValue: "default" in value ? (value.default as JsonValue) : undefined,
       },
     ];
@@ -85,6 +91,7 @@ export function fieldsFromSchema(schema: unknown): Field[] {
 /** The text shown in a field for a JSON value. Select options are stored as JSON text. */
 export function toFieldText(field: Field, value: JsonValue | undefined): string {
   if (value === undefined || value === null) return field.kind === "select" && value === null ? "null" : "";
+  if (field.kind === "lines" && Array.isArray(value)) return value.map(String).join("\n");
   if (field.kind === "select" || field.kind === "json") return JSON.stringify(value);
   return String(value);
 }
@@ -117,6 +124,15 @@ export function buildParameters(fields: Field[], values: Record<string, string>)
       case "textarea":
         parameters[field.name] = text;
         break;
+      case "lines": {
+        const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+        if (field.maxItems !== undefined && lines.length > field.maxItems) {
+          problems.push(`${field.label} takes at most ${field.maxItems} lines (got ${lines.length})`);
+        } else {
+          parameters[field.name] = lines;
+        }
+        break;
+      }
       case "integer":
       case "number": {
         const number = Number(text);

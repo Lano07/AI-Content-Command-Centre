@@ -16,6 +16,7 @@ import {
   Reasons,
   Section,
 } from "../components/ui";
+import { byJob } from "../lib/assets";
 import { formatDateTime, label, sentence, timeAgo } from "../lib/format";
 import { buildInputs, initialSelection, type InputSelection } from "../lib/inputs";
 import { Link } from "../lib/router";
@@ -279,7 +280,7 @@ export function ProjectDetailPage({ id }: { id: string }) {
           <Empty>No files yet. Completed jobs add their results here.</Empty>
         ) : (
           <div className="assets">
-            {data.assets.map((asset) => (
+            {byJob(data.assets).map((asset) => (
               <AssetPreview key={asset.id} asset={asset} />
             ))}
           </div>

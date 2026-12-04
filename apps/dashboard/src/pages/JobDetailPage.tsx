@@ -11,6 +11,7 @@ import {
   Reasons,
   Section,
 } from "../components/ui";
+import { byJob } from "../lib/assets";
 import { formatDateTime, percent, shortId, timeAgo } from "../lib/format";
 import { Link } from "../lib/router";
 import { projectPath } from "../lib/routes";
@@ -135,7 +136,7 @@ export function JobDetailPage({ id }: { id: string }) {
       {data.assets.length > 0 ? (
         <Section title="Results">
           <div className="assets">
-            {data.assets.map((asset) => (
+            {byJob(data.assets).map((asset) => (
               <AssetPreview key={asset.id} asset={asset} />
             ))}
           </div>

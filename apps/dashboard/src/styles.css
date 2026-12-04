@@ -566,6 +566,7 @@ label.inline {
 
 .field-wide,
 .field-textarea,
+.field-lines,
 .field-json {
   grid-column: 1 / -1;
 }
@@ -730,6 +731,11 @@ table.checks td {
   padding: 0.2rem 0.35rem;
   text-align: left;
   border-bottom: 1px solid var(--border);
+}
+
+.scene-list {
+  margin: 0;
+  padding-left: 1.3rem;
 }
 
 /* -- input files ----------------------------------------------------------------------------- */

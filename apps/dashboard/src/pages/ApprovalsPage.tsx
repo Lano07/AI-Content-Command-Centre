@@ -38,6 +38,20 @@ function previewAssets(value: unknown): PreviewAsset[] {
   });
 }
 
+/** A parameter's value; a list of texts (such as scenes) is shown as a numbered list. */
+function parameterValue(value: unknown): ReactNode {
+  if (Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string")) {
+    return (
+      <ol className="scene-list">
+        {value.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ol>
+    );
+  }
+  return asText(value);
+}
+
 /** Input files listed on a generation request ({role, asset_id, filename, ...}). */
 function inputAssets(value: unknown): PreviewAsset[] {
   return previewAssets(asArray(value).map((item) => ({ ...asRecord(item), id: asRecord(item).asset_id })));
@@ -70,7 +84,7 @@ function ApprovalDetails({ approval }: { approval: ApprovalOut }) {
           ) : null}
           <h3>Parameters</h3>
           <KeyValues
-            items={Object.entries(parameters).map(([key, value]): [string, ReactNode] => [key, asText(value)])}
+            items={Object.entries(parameters).map(([key, value]): [string, ReactNode] => [key, parameterValue(value)])}
           />
           <Reasons reasons={[]} warnings={reasonsOf(details.warnings)} />
         </>

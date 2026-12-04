@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { AssetOut, InputRuleOut } from "../api/types.gen";
 import { buildInputs, candidates, countText, initialSelection, roleLabel, toggle } from "./inputs";
 
-function asset(id: string, media_type: string, created_at: string, status: AssetOut["status"] = "approved"): AssetOut {
+function asset(
+  id: string,
+  media_type: string,
+  created_at: string,
+  status: AssetOut["status"] = "approved",
+  job_id = `job_${id}`,
+): AssetOut {
   return {
     id,
     project_id: "prj_1",
-    job_id: "job_1",
+    job_id,
     kind: "image",
     role: "image",
     status,
@@ -35,6 +41,15 @@ describe("input selection", () => {
   it("offers approved files of the right type, newest first", () => {
     expect(candidates(images, assets).map((a) => a.id)).toEqual(["new_png", "old_png"]);
     expect(candidates(captions, assets)).toEqual([]);
+  });
+
+  it("offers one job's scenes in order, so picking from the top keeps them in order", () => {
+    const scenes = [
+      asset("scene_02", "image/png", "2026-12-04T10:00:00Z", "approved", "job_scenes"),
+      asset("scene_01", "image/png", "2026-12-04T10:00:00Z", "approved", "job_scenes"),
+      ...assets,
+    ];
+    expect(candidates(images, scenes).map((a) => a.id)).toEqual(["scene_01", "scene_02", "new_png", "old_png"]);
   });
 
   it("starts with the newest file for single-file roles only", () => {

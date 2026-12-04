@@ -5,6 +5,7 @@
  */
 
 import type { AssetOut, InputRuleOut, JobInputIn } from "../api/types.gen";
+import { byJob } from "./assets";
 
 /** Selected asset ids per input role, in the order the user picked them. */
 export type InputSelection = Record<string, string[]>;
@@ -15,14 +16,12 @@ export function roleLabel(role: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Approved files of the project that a rule accepts, newest first. */
+/** Approved files of the project that a rule accepts: newest job first, each job's files in name order. */
 export function candidates(rule: InputRuleOut, assets: readonly AssetOut[]): AssetOut[] {
-  return assets
-    .filter((a) => a.status === "approved" && rule.media_types.includes(a.media_type))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return byJob(assets.filter((a) => a.status === "approved" && rule.media_types.includes(a.media_type)));
 }
 
-/** A starting point: the newest file for single-file roles, nothing for lists. */
+/** A starting point: the newest job's file for single-file roles, nothing for lists. */
 export function initialSelection(rules: readonly InputRuleOut[], assets: readonly AssetOut[]): InputSelection {
   const selection: InputSelection = {};
   for (const rule of rules) {

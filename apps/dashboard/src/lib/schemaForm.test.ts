@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildParameters, fieldsFromSchema, initialValues } from "./schemaForm";
+import { buildParameters, fieldsFromSchema, initialValues, toFieldText } from "./schemaForm";
 
 // The parameter schema of workflows/mock/placeholder-image.v1.json.
 const IMAGE_SCHEMA = {
@@ -84,5 +84,37 @@ describe("schema form", () => {
     ]);
     expect(fieldsFromSchema(null)).toEqual([]);
     expect(fieldsFromSchema({ type: "string" })).toEqual([]);
+  });
+});
+
+describe("list parameters", () => {
+  const schema = {
+    type: "object",
+    required: ["scenes"],
+    properties: {
+      scenes: { type: "array", items: { type: "string" }, maxItems: 3, description: "One per line" },
+      tags: { type: "array", items: { type: "integer" } },
+    },
+  };
+
+  it("writes a list of strings one per line", () => {
+    const fields = fieldsFromSchema(schema);
+    expect(fields.map((f) => [f.name, f.kind, f.maxItems])).toEqual([
+      ["scenes", "lines", 3],
+      ["tags", "json", undefined],
+    ]);
+    const scenes = fields[0]!;
+    expect(toFieldText(scenes, ["a fox", "snow"])).toBe("a fox\nsnow");
+    const built = buildParameters(fields, { scenes: " a fox at dawn \n\n fresh snow \n", tags: "" });
+    expect(built.problems).toEqual([]);
+    expect(built.parameters).toEqual({ scenes: ["a fox at dawn", "fresh snow"] });
+  });
+
+  it("explains too many or missing lines", () => {
+    const fields = fieldsFromSchema(schema);
+    expect(buildParameters(fields, { scenes: "1\n2\n3\n4" }).problems).toEqual([
+      "Scenes takes at most 3 lines (got 4)",
+    ]);
+    expect(buildParameters(fields, { scenes: "  \n " }).problems).toEqual(["Scenes is required"]);
   });
 });
