@@ -63,3 +63,6 @@ desktop.ini
 
 # --- Claude Code personal settings ---------------------------------------------
 .claude/settings.local.json
+
+# Drafts the agent writes before submitting them (scripts, storyboards, review notes).
+drafts/

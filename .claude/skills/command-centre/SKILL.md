@@ -99,6 +99,14 @@ again once.
   `kaggle_not_signed_in`, `kaggle_no_gpu` or `kaggle_no_internet`, tell the operator what the error message says;
   never try to sign in or fix credentials yourself.
 
+### A whole Short from a studio request (Milestone 4)
+
+To make a Short end to end (request, script, storyboard, narration and images, video, review), follow the
+**`production-manager`** skill instead of creating the jobs one by one. It uses the pipeline commands
+(`accc requests`, `scripts`, `storyboards`, `productions`, `reviews`, `library`) and the `scriptwriter`,
+`storyboard-artist` and `quality-reviewer` subagents. A finished video can only be approved once the operator
+has completed its editorial checklist in the dashboard.
+
 ## 4. Follow it to the end
 
 ```bash

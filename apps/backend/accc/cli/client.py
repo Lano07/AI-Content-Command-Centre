@@ -90,3 +90,13 @@ class ApiClient:
 
     def patch(self, path: str, body: dict[str, Any]) -> Any:
         return self.request("PATCH", path, json=body)
+
+    def download(self, path: str) -> bytes:
+        """The raw bytes of a file route (for example an asset's content)."""
+        try:
+            response = self._client.get(f"/api{path}")
+        except httpx2.TransportError as error:
+            raise ApiError(0, f"cannot reach the command centre ({error})") from None
+        if response.is_error:
+            raise ApiError(response.status_code, response.text[:300])
+        return response.content
