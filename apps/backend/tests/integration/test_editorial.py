@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from tests.conftest import sha256
+from tests.integration.test_library import add_track
 from tests.integration.test_pipeline_production import (
     approve_pending,
     run_fake_narration,
@@ -42,13 +43,21 @@ def run_fake_render(flow: Any) -> None:
     assert flow.complete(manifest, entries).status_code == 200
 
 
-def finished_video(flow: Any) -> dict[str, Any]:
+def finished_video(flow: Any, music: bool = False) -> dict[str, Any]:
     """A production taken all the way to a video waiting for review."""
     for provider in ("local-cpu", "mock"):
         assert flow.operator.patch(f"/api/providers/{provider}", json={"enabled": True}).is_success
     made = storyboarded_project(flow)
+    body: dict[str, Any] = {"images": "placeholder"}
+    if music:
+        made["track"] = add_track(flow)
+        asset = flow.agent.post(
+            f"/api/projects/{made['project']['id']}/music",
+            json={"library_item_id": made["track"]["id"]},
+        ).json()
+        body["music_asset_id"] = asset["id"]
     production = flow.agent.post(
-        f"/api/storyboards/{made['storyboard']['id']}/produce", json={"images": "placeholder"}
+        f"/api/storyboards/{made['storyboard']['id']}/produce", json=body
     ).json()
     approve_pending(flow)
     run_fake_narration(flow, word_count=23)
@@ -78,6 +87,7 @@ def test_a_video_is_approved_only_after_its_checklist(flow) -> None:  # type: ig
         "approved_drafts": "pass",
         "claims_sourced": "pass",
         "originality": "pass",
+        "music_variety": "n/a",
         "licences": "pass",
     }
     manual = [i["key"] for i in state["items"] if i["kind"] == "manual"]
@@ -149,3 +159,23 @@ def test_a_rejected_video_sends_the_project_back(flow) -> None:  # type: ignore[
     again = flow.agent.post(f"/api/productions/{production['id']}/render", json={})
     assert again.status_code == 200, again.text
     assert again.json()["render_job_id"] != production["render_job_id"]
+
+
+def test_the_checklist_warns_about_reused_music(flow) -> None:  # type: ignore[no-untyped-def]
+    made = finished_video(flow, music=True)
+    url = f"/api/assets/{made['video']['id']}/editorial"
+
+    def variety() -> dict[str, Any]:
+        items = flow.agent.get(url).json()["items"]
+        return next(i for i in items if i["key"] == "music_variety")  # type: ignore[no-any-return]
+
+    assert variety()["state"] == "pass"
+    credit = next(i for i in flow.agent.get(url).json()["items"] if i["key"] == "licences")
+    assert "Calm piano by Example" in credit["detail"]  # the credit line to publish
+    for number in range(3):
+        other = flow.project(channel_id=made["project"]["channel_id"], title=f"Other {number}")
+        flow.agent.post(
+            f"/api/projects/{other['id']}/music", json={"library_item_id": made["track"]["id"]}
+        )
+    warned = variety()
+    assert warned["state"] == "warn" and "3 other projects" in warned["detail"]

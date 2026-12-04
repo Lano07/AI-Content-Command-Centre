@@ -2,6 +2,7 @@
 
 export type Route =
   | { page: "overview" }
+  | { page: "studio" }
   | { page: "approvals" }
   | { page: "jobs" }
   | { page: "job"; id: string }
@@ -10,17 +11,20 @@ export type Route =
   | { page: "channels" }
   | { page: "providers" }
   | { page: "videos" }
+  | { page: "library" }
   | { page: "audit" }
   | { page: "not_found"; path: string };
 
 const FIXED: Record<string, Route> = {
   "/": { page: "overview" },
+  "/studio": { page: "studio" },
   "/approvals": { page: "approvals" },
   "/jobs": { page: "jobs" },
   "/projects": { page: "projects" },
   "/channels": { page: "channels" },
   "/providers": { page: "providers" },
   "/videos": { page: "videos" },
+  "/library": { page: "library" },
   "/audit": { page: "audit" },
 };
 

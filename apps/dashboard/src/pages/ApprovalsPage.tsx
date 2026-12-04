@@ -1,7 +1,9 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { api } from "../api/endpoints";
 import type { ApprovalOut } from "../api/types.gen";
 import { AssetPreview, type PreviewAsset } from "../components/AssetPreview";
+import { type CheckView, type ClaimView, type SceneView, ScriptView, StoryboardView } from "../components/Drafts";
+import { EditorialChecklist } from "../components/EditorialChecklist";
 import {
   Badge,
   Empty,
@@ -52,14 +54,79 @@ function parameterValue(value: unknown): ReactNode {
   return asText(value);
 }
 
+function checksOf(value: unknown): CheckView[] {
+  return asArray(value).map((item) => {
+    const record = asRecord(item);
+    return { code: asText(record.code), severity: asText(record.severity), message: asText(record.message) };
+  });
+}
+
+function claimsOf(value: unknown): ClaimView[] {
+  return asArray(value).map((item) => {
+    const record = asRecord(item);
+    return {
+      text: asText(record.text),
+      sources: asArray(record.sources).map((source) => {
+        const s = asRecord(source);
+        return { id: asText(s.id), title: asText(s.title), url: asText(s.url) };
+      }),
+    };
+  });
+}
+
+function scenesOf(value: unknown): SceneView[] {
+  return asArray(value).map((item) => {
+    const record = asRecord(item);
+    return {
+      narration: asText(record.narration),
+      visual: asText(record.visual),
+      notes: asText(record.notes),
+      words: Number(record.words ?? 0),
+    };
+  });
+}
+
+/** The finished video among a job's results, if any: it needs the editorial checklist. */
+export function videoOf(assets: PreviewAsset[]): PreviewAsset | undefined {
+  return assets.find((asset) => asset.media_type.startsWith("video/"));
+}
+
 /** Input files listed on a generation request ({role, asset_id, filename, ...}). */
 function inputAssets(value: unknown): PreviewAsset[] {
   return previewAssets(asArray(value).map((item) => ({ ...asRecord(item), id: asRecord(item).asset_id })));
 }
 
-function ApprovalDetails({ approval }: { approval: ApprovalOut }) {
+function ApprovalDetails({
+  approval,
+  onChecklist,
+}: {
+  approval: ApprovalOut;
+  onChecklist: (complete: boolean) => void;
+}) {
   const details = asRecord(approval.details);
   switch (approval.action) {
+    case "approve_script":
+      return (
+        <ScriptView
+          title={asText(details.title)}
+          body={asText(details.body)}
+          notes={asText(details.notes)}
+          words={Number(details.word_count ?? 0)}
+          seconds={Number(details.estimated_seconds ?? 0)}
+          claims={claimsOf(details.claims)}
+          checks={checksOf(details.checks)}
+        />
+      );
+    case "approve_storyboard":
+      return (
+        <StoryboardView
+          style={asText(details.style)}
+          negativePrompt={asText(details.negative_prompt)}
+          scenes={scenesOf(details.scenes)}
+          checks={checksOf(details.checks)}
+          notes={asText(details.notes)}
+        />
+      );
     case "run_generation": {
       const parameters = asRecord(details.parameters);
       const inputs = inputAssets(details.inputs);
@@ -92,13 +159,18 @@ function ApprovalDetails({ approval }: { approval: ApprovalOut }) {
     }
     case "accept_result": {
       const metrics = Object.entries(asRecord(details.metrics));
+      const assets = previewAssets(details.assets);
+      const video = videoOf(assets);
       return (
         <>
           <div className="assets">
-            {previewAssets(details.assets).map((asset) => (
+            {assets.map((asset) => (
               <AssetPreview key={asset.id} asset={asset} />
             ))}
           </div>
+          {video ? (
+            <EditorialChecklist assetId={video.id} editable={approval.status === "pending"} onState={onChecklist} />
+          ) : null}
           {metrics.length > 0 ? (
             <>
               <h3>Metrics</h3>
@@ -134,6 +206,9 @@ function ApprovalCard({ approval, onDecided }: { approval: ApprovalOut; onDecide
   const [note, setNote] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // null: no checklist on this card; false/true: a video waits for its checklist.
+  const [checklist, setChecklist] = useState<boolean | null>(null);
+  const onChecklist = useCallback((complete: boolean) => setChecklist(complete), []);
   const pending = approval.status === "pending";
 
   async function decide(decision: "approve" | "reject") {
@@ -172,7 +247,7 @@ function ApprovalCard({ approval, onDecided }: { approval: ApprovalOut; onDecide
         </div>
         <Badge value={approval.status} />
       </div>
-      <ApprovalDetails approval={approval} />
+      <ApprovalDetails approval={approval} onChecklist={onChecklist} />
       {pending ? (
         <div className="decision">
           <label htmlFor={`note-${approval.id}`}>Note (optional, kept in the audit log)</label>
@@ -184,7 +259,9 @@ function ApprovalCard({ approval, onDecided }: { approval: ApprovalOut; onDecide
           />
           <Problem error={error} />
           <div className="actions">
-            <button type="button" className="primary" disabled={busy} onClick={() => decide("approve")}>
+            <button type="button" className="primary" disabled={busy || checklist === false}
+              title={checklist === false ? "Complete the editorial checklist first" : undefined}
+              onClick={() => decide("approve")}>
               Approve
             </button>
             <button type="button" className="danger" disabled={busy} onClick={() => decide("reject")}>

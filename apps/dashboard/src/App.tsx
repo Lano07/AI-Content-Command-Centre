@@ -16,12 +16,14 @@ import { AuditPage } from "./pages/AuditPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { JobDetailPage } from "./pages/JobDetailPage";
 import { JobsPage } from "./pages/JobsPage";
+import { LibraryPage } from "./pages/LibraryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ProvidersPage } from "./pages/ProvidersPage";
+import { StudioPage } from "./pages/StudioPage";
 import { VideosPage } from "./pages/VideosPage";
 
 type SessionState =
@@ -32,10 +34,12 @@ type SessionState =
 
 const NAV: { to: string; label: string; pages: Route["page"][] }[] = [
   { to: "/", label: "Overview", pages: ["overview"] },
+  { to: "/studio", label: "Studio", pages: ["studio"] },
   { to: "/approvals", label: "Approvals", pages: ["approvals"] },
   { to: "/jobs", label: "Jobs", pages: ["jobs", "job"] },
   { to: "/projects", label: "Projects", pages: ["projects", "project"] },
   { to: "/videos", label: "Videos", pages: ["videos"] },
+  { to: "/library", label: "Library", pages: ["library"] },
   { to: "/channels", label: "Channels", pages: ["channels"] },
   { to: "/providers", label: "Providers", pages: ["providers"] },
   { to: "/audit", label: "Audit log", pages: ["audit"] },
@@ -43,6 +47,7 @@ const NAV: { to: string; label: string; pages: Route["page"][] }[] = [
 
 const TITLES: Record<Route["page"], string> = {
   overview: "Overview",
+  studio: "AI Studio",
   approvals: "Approvals",
   jobs: "Jobs",
   job: "Job",
@@ -51,6 +56,7 @@ const TITLES: Record<Route["page"], string> = {
   channels: "Channels",
   providers: "Providers",
   videos: "Videos",
+  library: "Library",
   audit: "Audit log",
   not_found: "Not found",
 };
@@ -59,6 +65,8 @@ function Page({ route, status }: { route: Route; status: Resource<SystemStatusOu
   switch (route.page) {
     case "overview":
       return <OverviewPage status={status} />;
+    case "studio":
+      return <StudioPage />;
     case "approvals":
       return <ApprovalsPage onDecided={status.reload} />;
     case "jobs":
@@ -75,6 +83,8 @@ function Page({ route, status }: { route: Route; status: Resource<SystemStatusOu
       return <ProvidersPage />;
     case "videos":
       return <VideosPage />;
+    case "library":
+      return <LibraryPage />;
     case "audit":
       return <AuditPage />;
     case "not_found":

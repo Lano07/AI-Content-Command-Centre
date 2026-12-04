@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from accc import timeutil
-from accc.database.models import Asset, EditorialReview, Job, Script, Storyboard
+from accc.database.models import Asset, EditorialReview, Job, Project, Script, Storyboard
 from accc.domain.actors import Actor
 from accc.domain.approvals import can_decide
 from accc.domain.enums import AssetStatus, DraftStatus
@@ -25,6 +25,9 @@ from accc.services import audit
 from accc.services.assets import get_asset
 from accc.services.errors import Conflict, Forbidden, Invalid
 from accc.services.productions import production_for_job
+
+#: A track in this many other projects of the same channel gets a warning.
+MUSIC_REUSE_LIMIT = 3
 
 #: What the operator confirms by hand. The keys are stored; the labels may be reworded.
 MANUAL_ITEMS: tuple[tuple[str, str], ...] = (
@@ -129,6 +132,7 @@ def _automatic_items(session: Session, asset: Asset) -> list[ChecklistItemOut]:
 
     warnings = list(job.policy_warnings or []) if job is not None else []
     music = _music_inputs(session, job)
+    items.append(_music_variety(session, asset, music))
     credits = [m.meta.get("attribution") for m in music if (m.meta or {}).get("attribution")]
     detail = (
         "; ".join(w.get("message", "") for w in warnings) or "the spend and licence policy passed"
@@ -139,6 +143,43 @@ def _automatic_items(session: Session, asset: Asset) -> list[ChecklistItemOut]:
         _auto("licences", "Licences of models and music", "warn" if warnings else "pass", detail)
     )
     return items
+
+
+def _music_variety(session: Session, asset: Asset, music: list[Asset]) -> ChecklistItemOut:
+    """Is the same track behind many of the channel's videos? (YouTube's spam policy names
+    reusing the same background music across many videos as mass production.)"""
+    label = "Music variety"
+    track_ids = {m.meta.get("library_item_id") for m in music if m.meta.get("library_item_id")}
+    if not track_ids:
+        return _auto("music_variety", label, "n/a", "no library music in this video")
+    project = session.get(Project, asset.project_id)
+    others = session.scalars(
+        select(Asset.project_id)
+        .join(Project, Project.id == Asset.project_id)
+        .where(
+            Asset.role == "music",
+            Asset.project_id != asset.project_id,
+            Project.channel_id == (project.channel_id if project else ""),
+        )
+    )
+    uses = 0
+    for other in set(others):
+        metas = session.scalars(
+            select(Asset.meta).where(Asset.project_id == other, Asset.role == "music")
+        )
+        if any((m or {}).get("library_item_id") in track_ids for m in metas):
+            uses += 1
+    if uses >= MUSIC_REUSE_LIMIT:
+        return _auto(
+            "music_variety",
+            label,
+            "warn",
+            f"this track is also in {uses} other projects on this channel; YouTube's spam policy "
+            "counts the same background music across many videos as mass production",
+        )
+    return _auto(
+        "music_variety", label, "pass", f"this track is in {uses} other project(s) on this channel"
+    )
 
 
 def _music_inputs(session: Session, job: Job | None) -> list[Asset]:

@@ -907,3 +907,169 @@ table.history td {
   }
 
 }
+
+/* -- production pipeline (Milestone 4) ---------------------------------------------- */
+
+.request-list,
+.track-list,
+.production-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.request-list .card,
+.track-list .card,
+.production-list .card {
+  margin: 0;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+.brief {
+  white-space: pre-wrap;
+  margin: 0 0 0.5rem;
+}
+
+.badges {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+}
+
+.track audio {
+  width: 100%;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.pipeline-steps {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.checks {
+  list-style: none;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.check .badge {
+  margin-right: 0.3rem;
+}
+
+blockquote.narration {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--accent);
+  background: var(--code-bg);
+  border-radius: 0 6px 6px 0;
+  font-size: 1.02rem;
+  line-height: 1.55;
+}
+
+blockquote.narration p {
+  margin: 0;
+}
+
+blockquote.narration p + p {
+  margin-top: 0.6rem;
+}
+
+.claims {
+  margin: 0 0 0.75rem;
+  padding-left: 1.3rem;
+}
+
+.claims li + li {
+  margin-top: 0.3rem;
+}
+
+.source-link + .source-link::before {
+  content: " · ";
+  color: var(--muted);
+}
+
+table.scenes td:first-child {
+  width: 2.5rem;
+  color: var(--muted);
+}
+
+table.scenes td {
+  vertical-align: top;
+}
+
+.versions {
+  margin-top: 0.75rem;
+}
+
+.versions summary {
+  cursor: pointer;
+  color: var(--link);
+}
+
+.sources .excerpt {
+  margin: 0.25rem 0 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-soft);
+}
+
+.produce p {
+  margin-top: 0;
+}
+
+.job-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.editorial {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.editorial fieldset {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.9rem 0.75rem;
+}
+
+.editorial legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+
+.check-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.35rem 0;
+  font-weight: normal;
+}
+
+.check-row input {
+  margin-top: 0.2rem;
+}
+
+.quality-report {
+  background: var(--code-bg);
+  border-radius: 8px;
+  padding: 0.5rem 0.9rem;
+  margin-bottom: 0.75rem;
+}
+
+.quality-report h4 {
+  margin: 0.25rem 0;
+}
+
+textarea.code {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
