@@ -1,0 +1,91 @@
+# Provider and model matrix
+
+A readable copy of [`config/providers.toml`](../config/providers.toml), the file the policy actually reads. If the
+two ever disagree, the TOML file wins, and the test `test_provider_matrix_matches_the_registry` fails until this
+page is updated.
+
+Snapshot: **4 December 2026**. Sources were checked on that date.
+
+## How to read it
+
+- **Cost class.** `free`: no charge is possible on the tier we use. `trial`: credits that could turn into charges;
+  switching one on needs your approval. `paid` and `unknown`: always refused.
+- **Status.** `available`: a worker exists and can run jobs. `planned`: researched, not built yet. `excluded`:
+  never used.
+- **Verified.** When the tier, quota and terms were last checked at the source. A remote provider whose check is
+  older than 180 days is refused until someone checks again and updates `verified_on`.
+- **Switched on?** Not stored in the file. You switch providers on and off on the dashboard's Providers page.
+  Today only `mock` is on.
+
+## Providers
+
+| ID | Name | Runs | Transport | Cost class | Status | Verified | Source |
+| :- | :- | :- | :- | :- | :- | :- | :- |
+| `mock` | Mock worker (placeholder media) | local | `http_pull` | free | available | 2026-12-04 | this repository (`accc_worker/handlers/mock.py`) |
+| `local-cpu` | Local CPU worker (FFmpeg, Kokoro, faster-whisper) | local | `http_pull` | free | planned (M2) | 2026-12-04 | your own computer; no external service |
+| `kaggle-free` | Kaggle notebooks (free GPU quota) | remote | `kaggle_api` | free | planned (M3) | 2026-12-04 | [Kaggle notebooks docs](https://www.kaggle.com/docs/notebooks) |
+| `colab-free` | Google Colab (free tier) | remote | `folder` | free | planned (M3) | 2026-12-04 | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
+| `hf-zerogpu` | Hugging Face ZeroGPU Space (free account) | remote | none | free | planned | 2026-12-04 | [ZeroGPU docs](https://huggingface.co/docs/hub/spaces-zerogpu) |
+| `comfy-partner-nodes` | ComfyUI Partner Nodes (formerly API nodes) | remote | none | paid | excluded | 2026-12-04 | [Comfy docs: Partner Nodes](https://docs.comfy.org/tutorials/partner-nodes/overview) |
+| `claude-api` | Claude API (pay per token) | remote | none | paid | excluded | 2026-12-04 | [Claude Code environment variables](https://code.claude.com/docs/en/env-vars) |
+
+### Quotas and notes
+
+- **`kaggle-free`**: about 30 GPU hours per week (the number varies; see your account settings), 12-hour
+  sessions, T4 or P100 GPUs. Phone verification is needed for GPU and internet access. Milestone 3 candidate for
+  unattended batches driven by the official Kaggle API, with no inbound connection to your PC.
+- **`colab-free`**: at most 12 hours per session; GPUs are not guaranteed and the limits are not published. The
+  free tier forbids remote proxies, web UIs and distributed workers. Milestone 3 candidate: you start the notebook
+  yourself, and it runs a finite batch of jobs headlessly, exchanging files through a Google Drive folder.
+- **`hf-zerogpu`**: free accounts get up to 2 ZeroGPU Spaces and about 5 GPU minutes per day. Going beyond that
+  needs PRO plus prepaid credits, which are never used here. Only suitable for occasional tests.
+- **`comfy-partner-nodes`**: nodes inside ordinary ComfyUI that call closed models with prepaid credits. ComfyUI
+  workers will start with partner/API nodes disabled, and workflows containing them will be rejected
+  (Milestone 3).
+- **`claude-api`**: the command centre never calls the Claude API. Claude Code uses your subscription sign-in;
+  `ANTHROPIC_API_KEY` would switch it to per-token billing, so `accc doctor` fails if it is set.
+
+## Models
+
+Code licence and weights licence are recorded separately, because they often differ. Monetised channels only
+accept models whose commercial use is `allowed` and that have a verification date. A model with an `unknown`
+licence is refused everywhere.
+
+| ID | Model | Capability | Code licence | Weights licence | Commercial use | Verified | Source |
+| :- | :- | :- | :- | :- | :- | :- | :- |
+| `mock-image` | Mock placeholder image generator | image | this repository | none (no weights) | allowed | 2026-12-04 | this repository |
+| `mock-voice` | Mock narration (tones and timed captions) | audio | this repository | none (no weights) | allowed | 2026-12-04 | this repository |
+| `kokoro-82m` | Kokoro-82M text-to-speech | audio | MIT (kokoro-onnx) | Apache-2.0 | allowed | 2026-12-04 | [model card](https://huggingface.co/hexgrad/Kokoro-82M), [kokoro-onnx](https://pypi.org/project/kokoro-onnx/) |
+| `faster-whisper` | faster-whisper speech recognition | transcription | not reviewed | not reviewed | unknown | — | [PyPI](https://pypi.org/project/faster-whisper/) |
+| `sdxl-base-1.0` | Stable Diffusion XL base 1.0 | image | depends on the runner | CreativeML Open RAIL++-M | allowed | 2026-12-04 | [model card](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) |
+| `flux2-klein-4b` | FLUX.2 [klein] 4B | image | depends on the runner | Apache-2.0 | allowed | 2026-12-04 | [Black Forest Labs](https://bfl.ai/models/flux-2-klein) |
+| `flux2-klein-9b` | FLUX.2 [klein] 9B | image | depends on the runner | not recorded | non_commercial | 2026-12-04 | [Black Forest Labs](https://bfl.ai/models/flux-2-klein) |
+| `wan2.2-ti2v-5b` | Wan 2.2 TI2V-5B | video | depends on the runner | Apache-2.0 (per model card) | allowed | 2026-12-04 | [model card](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) |
+| `ltx-2.5` | LTX-2.5 | video | depends on the runner | LTX-2 Community License | conditional | 2026-12-04 | [licence](https://ltx.io/model/license) |
+
+### Notes
+
+- **`kokoro-82m`**: Milestone 2, on the CPU. espeak-ng (GPL-3.0) is installed separately and used as an external
+  program.
+- **`faster-whisper`**: Milestone 2. Its code and weight licences have not been reviewed, so the policy refuses it
+  until both are checked and recorded.
+- **`sdxl-base-1.0`**: Milestone 3 benchmark candidate. Commercial use is allowed with use-based restrictions.
+  The runner's code licence (ComfyUI or diffusers) is recorded when it is integrated.
+- **`flux2-klein-4b`**: Milestone 3 benchmark candidate (roughly 8–13 GB of GPU memory).
+- **`flux2-klein-9b`**: listed only so the policy refuses it on monetised channels. Prefer the 4B variant.
+- **`wan2.2-ti2v-5b`**: a later experiment; it needs offloading on 16 GB GPUs. Re-check the licence file before use.
+- **`ltx-2.5`**: free commercial use only for entities under $10M annual revenue, and not an open-source licence.
+  The weights are gated.
+
+## Adding or changing a provider or model
+
+1. Read the official pricing, quota and terms pages (for a model: its code licence *and* its weights licence).
+   Note the date.
+2. Edit `config/providers.toml`: `cost_class`, `source`, `verified_on`, quotas and notes (for a model:
+   `code_licence`, `weights_licence`, `commercial_use`, `licence_url`, `verified_on`).
+3. Update this page. The test above reminds you if you forget.
+4. Run `uv run accc registry check`, then restart the command centre. A provider whose facts changed is switched
+   off until you switch it on again in the dashboard, and the change is recorded in the audit log.
+
+A test (`test_repository_providers_respect_zero_spend`) refuses any `paid` or `unknown` provider whose status is
+not `excluded`, and any remote provider without a verification date.

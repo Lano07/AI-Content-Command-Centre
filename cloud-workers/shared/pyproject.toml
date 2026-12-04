@@ -1,0 +1,23 @@
+[project]
+name = "accc-worker"
+version = "0.1.0"
+description = "Worker runtime for the AI Content Command Centre (standard library only)"
+readme = "README.md"
+# Notebooks (Colab, Kaggle) often run Python 3.10-3.12, so the worker stays compatible with 3.10.
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+accc-worker = "accc_worker.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.0,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "accc_worker"
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+target-version = "py310"

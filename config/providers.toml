@@ -1,0 +1,205 @@
+# Provider and model registry.
+#
+# This file holds FACTS: what each provider costs, where that was checked, and
+# what each model's licences allow. The command centre's policy reads them:
+#   - cost_class "paid" or "unknown"  -> always refused (zero additional spend)
+#   - cost_class "trial"              -> only after an approved enable_trial_provider request
+#   - remote providers need verified_on (re-check at least every 180 days)
+#   - monetised channels only use models with commercial_use = "allowed" and a verified_on date
+#
+# Your on/off decisions are NOT stored here: you switch providers on and off in the
+# dashboard. When the facts of a provider change in this file it is switched off
+# until you re-enable it, and the change is recorded in the audit log.
+#
+# Values: kind = mock | local | cloud_notebook | hosted_space | hosted_api
+#         execution = local | remote;  transport = http_pull | folder | kaggle_api | none
+#         cost_class = free | trial | paid | unknown
+#         integration_status = available | planned | excluded
+#         commercial_use = allowed | conditional | non_commercial | unknown
+
+# -- providers ---------------------------------------------------------------------
+
+[[providers]]
+id = "mock"
+name = "Mock worker (placeholder media)"
+kind = "mock"
+execution = "local"
+transport = "http_pull"
+cost_class = "free"
+integration_status = "available"
+capabilities = ["image", "audio"]
+source = "repository: cloud-workers/shared/accc_worker/handlers/mock.py"
+verified_on = 2026-12-04
+notes = "Runs on this computer with the Python standard library only: no network, no GPU. Used to test the whole pipeline."
+
+[[providers]]
+id = "local-cpu"
+name = "Local CPU worker (FFmpeg, Kokoro, faster-whisper)"
+kind = "local"
+execution = "local"
+transport = "http_pull"
+cost_class = "free"
+integration_status = "planned"
+capabilities = ["audio", "editing", "transcription"]
+source = "runs on your own computer; no external service"
+verified_on = 2026-12-04
+notes = "Milestone 2. Each tool runs in its own isolated environment."
+
+[[providers]]
+id = "kaggle-free"
+name = "Kaggle notebooks (free GPU quota)"
+kind = "cloud_notebook"
+execution = "remote"
+transport = "kaggle_api"
+cost_class = "free"
+integration_status = "planned"
+capabilities = ["image", "video", "audio"]
+source = "https://www.kaggle.com/docs/notebooks"
+verified_on = 2026-12-04
+quota_notes = "About 30 GPU hours per week (the number varies; see account settings), 12-hour sessions, T4 or P100. Phone verification is needed for GPU and internet access."
+notes = "Milestone 3 candidate for unattended batches driven by the official Kaggle API (no inbound connection to your PC)."
+
+[[providers]]
+id = "colab-free"
+name = "Google Colab (free tier)"
+kind = "cloud_notebook"
+execution = "remote"
+transport = "folder"
+cost_class = "free"
+integration_status = "planned"
+capabilities = ["image", "video", "audio"]
+source = "https://research.google.com/colaboratory/faq.html"
+verified_on = 2026-12-04
+quota_notes = "At most 12 hours per session; GPUs are not guaranteed and limits are not published. The free tier forbids remote proxies, web UIs and distributed workers."
+notes = "Milestone 3 candidate: you start the notebook yourself; it runs a finite batch of jobs headlessly, exchanging files through a Google Drive folder."
+
+[[providers]]
+id = "hf-zerogpu"
+name = "Hugging Face ZeroGPU Space (free account)"
+kind = "hosted_space"
+execution = "remote"
+transport = "none"
+cost_class = "free"
+integration_status = "planned"
+capabilities = ["image"]
+source = "https://huggingface.co/docs/hub/spaces-zerogpu"
+verified_on = 2026-12-04
+quota_notes = "Free accounts: up to 2 ZeroGPU Spaces and about 5 GPU minutes per day. Going beyond needs PRO plus prepaid credits, which are never used here."
+notes = "Only suitable for occasional tests."
+
+[[providers]]
+id = "comfy-partner-nodes"
+name = "ComfyUI Partner Nodes (formerly API nodes)"
+kind = "hosted_api"
+execution = "remote"
+transport = "none"
+cost_class = "paid"
+integration_status = "excluded"
+capabilities = ["image", "video"]
+source = "https://docs.comfy.org/tutorials/partner-nodes/overview"
+verified_on = 2026-12-04
+notes = "Nodes inside ordinary ComfyUI that call closed models with prepaid credits. ComfyUI workers start with partner/API nodes disabled and workflows containing them are rejected (Milestone 3)."
+
+[[providers]]
+id = "claude-api"
+name = "Claude API (pay per token)"
+kind = "hosted_api"
+execution = "remote"
+transport = "none"
+cost_class = "paid"
+integration_status = "excluded"
+capabilities = ["text"]
+source = "https://code.claude.com/docs/en/env-vars"
+verified_on = 2026-12-04
+notes = "The command centre never calls the Claude API. Claude Code uses your subscription sign-in; ANTHROPIC_API_KEY would switch it to per-token billing, so `accc doctor` fails if it is set."
+
+# -- models ------------------------------------------------------------------------
+
+[[models]]
+id = "mock-image"
+name = "Mock placeholder image generator"
+capability = "image"
+code_licence = "this repository"
+weights_licence = "none (no model weights)"
+commercial_use = "allowed"
+verified_on = 2026-12-04
+notes = "Gradient cards derived from the prompt; for testing only."
+
+[[models]]
+id = "mock-voice"
+name = "Mock narration (tones and timed captions)"
+capability = "audio"
+code_licence = "this repository"
+weights_licence = "none (no model weights)"
+commercial_use = "allowed"
+verified_on = 2026-12-04
+notes = "One soft tone per word plus SRT captions; for testing only."
+
+[[models]]
+id = "kokoro-82m"
+name = "Kokoro-82M text-to-speech"
+capability = "audio"
+code_licence = "MIT (kokoro-onnx)"
+weights_licence = "Apache-2.0"
+commercial_use = "allowed"
+licence_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://pypi.org/project/kokoro-onnx/"
+verified_on = 2026-12-04
+notes = "Milestone 2, on CPU. espeak-ng (GPL-3.0) is installed separately and used as an external program."
+
+[[models]]
+id = "faster-whisper"
+name = "faster-whisper speech recognition"
+capability = "transcription"
+commercial_use = "unknown"
+source_url = "https://pypi.org/project/faster-whisper/"
+notes = "Milestone 2. Code and weight licences not reviewed yet: check both before use."
+
+[[models]]
+id = "sdxl-base-1.0"
+name = "Stable Diffusion XL base 1.0"
+capability = "image"
+weights_licence = "CreativeML Open RAIL++-M"
+commercial_use = "allowed"
+licence_url = "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0"
+verified_on = 2026-12-04
+notes = "Milestone 3 benchmark candidate. Commercial use allowed with use-based restrictions; record the code licence of the runner (ComfyUI or diffusers) when integrated."
+
+[[models]]
+id = "flux2-klein-4b"
+name = "FLUX.2 [klein] 4B"
+capability = "image"
+weights_licence = "Apache-2.0"
+commercial_use = "allowed"
+licence_url = "https://bfl.ai/models/flux-2-klein"
+verified_on = 2026-12-04
+notes = "Milestone 3 benchmark candidate (roughly 8-13 GB VRAM)."
+
+[[models]]
+id = "flux2-klein-9b"
+name = "FLUX.2 [klein] 9B"
+capability = "image"
+commercial_use = "non_commercial"
+licence_url = "https://bfl.ai/models/flux-2-klein"
+verified_on = 2026-12-04
+notes = "Listed so the policy refuses it on monetised channels. Prefer the 4B variant."
+
+[[models]]
+id = "wan2.2-ti2v-5b"
+name = "Wan 2.2 TI2V-5B"
+capability = "video"
+weights_licence = "Apache-2.0 (per model card)"
+commercial_use = "allowed"
+licence_url = "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B"
+verified_on = 2026-12-04
+notes = "Later experiment; needs offloading on 16 GB GPUs. Re-check the licence file before use."
+
+[[models]]
+id = "ltx-2.5"
+name = "LTX-2.5"
+capability = "video"
+weights_licence = "LTX-2 Community License"
+commercial_use = "conditional"
+licence_url = "https://ltx.io/model/license"
+verified_on = 2026-12-04
+notes = "Free commercial use only for entities under $10M annual revenue; not an open-source licence. Weights are gated."

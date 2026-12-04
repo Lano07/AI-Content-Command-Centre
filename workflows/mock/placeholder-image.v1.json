@@ -1,0 +1,43 @@
+{
+  "key": "mock.placeholder-image",
+  "version": 1,
+  "name": "Placeholder scene image",
+  "description": "A vertical gradient card derived from the prompt. Tests the image path end to end without a GPU.",
+  "engine": "mock",
+  "capability": "image",
+  "model": "mock-image",
+  "providers": ["mock"],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["prompt"],
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000,
+        "description": "What the scene should show"
+      },
+      "width": {"type": "integer", "minimum": 64, "maximum": 2048, "default": 1080},
+      "height": {"type": "integer", "minimum": 64, "maximum": 2048, "default": 1920},
+      "seed": {"type": ["integer", "null"], "minimum": 0, "maximum": 4294967295, "default": null},
+      "simulate_seconds": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 120,
+        "default": 1,
+        "description": "Pretend work time, to watch progress and test cancellation"
+      },
+      "fail_mode": {
+        "enum": ["none", "retryable_once", "retryable_always", "fatal"],
+        "default": "none",
+        "description": "Testing only: simulate a failure"
+      }
+    }
+  },
+  "outputs": [
+    {"role": "image", "media_types": ["image/png"], "min_count": 1, "max_count": 1}
+  ],
+  "limits": {"max_runtime_seconds": 300, "max_output_bytes": 52428800},
+  "engine_config": {}
+}

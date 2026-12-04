@@ -1,0 +1,30 @@
+[project]
+name = "accc"
+version = "0.1.0"
+description = "AI Content Command Centre - control plane (API, database, policy, CLI)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "accc-worker",
+    "alembic>=1.16",
+    "fastapi>=0.120",
+    "httpx2>=2.17",
+    "jsonschema>=4.23",
+    "pydantic>=2.12",
+    "pydantic-settings>=2.11",
+    "sqlalchemy>=2.0.40",
+    "typer>=0.20",
+    # Plain uvicorn on purpose: the [standard] extra pulls uvloop, which does not support Windows.
+    "uvicorn>=0.38",
+]
+
+[project.scripts]
+accc = "accc.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.0,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "accc"
