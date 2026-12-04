@@ -225,7 +225,7 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 | React | 19.3.1 | |
 | Vite | 8.4.1 | needs Node 20.19+ or 22.12+ |
 | TypeScript | 7.0.2 | the new native compiler; the official Vite template uses it |
-| React Router | 8.5.3 | needs Node ≥ 22.22 |
+| React Router | 8.5.3 | needs Node ≥ 22.22; checked but not used (see `decisions.md`, ADR-010) |
 
 ---
 

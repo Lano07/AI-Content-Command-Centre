@@ -74,6 +74,33 @@ def test_repository_providers_respect_zero_spend() -> None:
     assert (mock.cost_class, mock.integration_status) == ("free", "available")
 
 
+def _matrix_row(matrix: str, item_id: str) -> str | None:
+    prefix = f"| `{item_id}` |"
+    return next((line for line in matrix.splitlines() if line.startswith(prefix)), None)
+
+
+def test_provider_matrix_matches_the_registry() -> None:
+    """docs/provider-matrix.md must list every provider and model with its key facts."""
+    matrix = (REPO / "docs" / "provider-matrix.md").read_text(encoding="utf-8")
+    config = load_provider_config(REPO / "config" / "providers.toml")
+    problems = []
+    for provider in config.providers:
+        row = _matrix_row(matrix, provider.id)
+        verified = provider.verified_on.isoformat() if provider.verified_on else "—"
+        if row is None:
+            problems.append(f"provider {provider.id}: no row")
+        elif f"| {provider.cost_class} |" not in row or f"| {verified} |" not in row:
+            problems.append(f"provider {provider.id}: cost class or verification date differs")
+    for model in config.models:
+        row = _matrix_row(matrix, model.id)
+        verified = model.verified_on.isoformat() if model.verified_on else "—"
+        if row is None:
+            problems.append(f"model {model.id}: no row")
+        elif f"| {model.commercial_use} |" not in row or f"| {verified} |" not in row:
+            problems.append(f"model {model.id}: commercial use or verification date differs")
+    assert not problems, "update docs/provider-matrix.md:\n" + "\n".join(problems)
+
+
 # -- providers.toml ----------------------------------------------------------------------
 
 

@@ -1,0 +1,316 @@
+# Architecture decisions
+
+Each record says what was decided, why, and what it costs us. When a decision changes, add a new record that
+replaces the old one; don't rewrite history. Format: context, decision, consequences.
+
+| # | Decision | Status |
+| :- | :- | :- |
+| [ADR-001](#adr-001-two-planes-and-no-paid-api-calls) | Two planes; the app never calls a paid API, including Claude's | Accepted |
+| [ADR-002](#adr-002-backend-stack-and-repository-layout) | Backend stack and repository layout | Accepted |
+| [ADR-003](#adr-003-sqlite-in-wal-mode-with-immediate-write-transactions) | SQLite in WAL mode with immediate write transactions | Accepted |
+| [ADR-004](#adr-004-pull-based-worker-protocol-with-leases) | Pull-based worker protocol with leases | Accepted |
+| [ADR-005](#adr-005-deny-by-default-spend-and-licence-policy) | Deny-by-default spend and licence policy | Accepted |
+| [ADR-006](#adr-006-three-roles-and-only-the-operator-decides) | Three roles, and only the operator decides | Accepted |
+| [ADR-007](#adr-007-registry-files-are-facts-the-database-holds-your-switches) | Registry files are facts; the database holds your switches | Accepted |
+| [ADR-008](#adr-008-worker-outputs-are-verified-and-reviewed) | Worker outputs are verified, then reviewed | Accepted |
+| [ADR-009](#adr-009-httpx2-instead-of-httpx) | `httpx2` instead of `httpx` | Accepted |
+| [ADR-010](#adr-010-a-dashboard-with-two-runtime-dependencies) | A dashboard with two runtime dependencies | Accepted |
+| [ADR-011](#adr-011-typescript-types-generated-from-the-api-schema-by-python) | TypeScript types generated from the API schema by Python | Accepted |
+| [ADR-012](#adr-012-claude-code-guard-rails) | Claude Code guard rails | Accepted |
+| [ADR-013](#adr-013-local-only-http-hardening) | Local-only HTTP hardening | Accepted |
+| [ADR-014](#adr-014-readable-ids-and-string-enums) | Readable IDs and string enums | Accepted |
+
+All records: decided 4 December 2026, Milestone 1.
+
+---
+
+## ADR-001: Two planes, and no paid API calls
+
+**Context.** The blueprint puts the command centre on the Acer (no discrete GPU) and the heavy work on temporary
+free GPUs. It also imagines an "AI Studio" that turns plain-language requests into jobs. The Claude subscription
+covers Claude Code, but the Claude **API** is billed per token on a separate account, and `ANTHROPIC_API_KEY`
+silently moves Claude Code onto that billing ([`blueprint-review.md`](blueprint-review.md) §1.1).
+
+**Decision.**
+- A **control plane** (API, database, policy, approvals, dashboard, CLI) that runs on the Acer and needs no GPU,
+  and a **compute plane** of workers that pull jobs.
+- The command centre never calls a paid API. Claude Code, on the operator's subscription, is a *client* of the
+  command centre through the `accc` CLI. "AI Studio" becomes a request inbox that Claude Code reads (Milestone 4).
+- `accc doctor` fails when `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK` or
+  `CLAUDE_CODE_USE_VERTEX` is set, in the environment or in `.env`. The Claude API is registered as an `excluded`,
+  `paid` provider so the policy refuses it by name.
+
+**Consequences.**
+- The whole workflow can be built and tested with a mock worker before any GPU is involved.
+- Plain-language requests need Claude Code to be running; the dashboard alone cannot write scripts.
+
+## ADR-002: Backend stack and repository layout
+
+**Context.** One operator on Windows, free tools only, and a codebase that must stay maintainable as milestones
+add tools. Versions were checked on PyPI and npm on 4 December 2026 ([`blueprint-review.md`](blueprint-review.md) §5).
+
+**Decision.**
+- Python 3.13 with FastAPI, Pydantic, SQLAlchemy 2.1, Alembic and Typer. Plain `uvicorn`, without the `[standard]`
+  extra, because that extra pulls `uvloop`, which does not support Windows.
+- A **uv workspace** with two packages: `accc` (control plane, `apps/backend/`) and `accc-worker` (worker runtime,
+  `cloud-workers/shared/`). One `uv sync` installs both; one `uv run pytest` tests both.
+- The worker runtime uses **only the standard library** and supports Python 3.10+, because notebooks ship older
+  Pythons and their own package sets.
+- Layers inside `accc`: API → services → domain, with the database and registries beside them
+  ([`architecture.md`](architecture.md)). The domain layer is pure and has no input/output.
+- Heavy tools (FFmpeg, Kokoro, faster-whisper, ComfyUI) never join the control plane's environment. Each arrives
+  with its milestone, in its own isolated environment.
+
+**Consequences.**
+- Runtime dependencies stay few, and each one is permissively licensed (MIT or BSD-3-Clause).
+- The worker cannot use convenience libraries such as `requests`; `urllib` does the job.
+
+## ADR-003: SQLite in WAL mode with immediate write transactions
+
+**Context.** The dashboard, the API, the maintenance task and several workers all use the database at once, on a
+laptop, with no database server to install.
+
+**Decision.**
+- SQLite, with `foreign_keys=ON`, `journal_mode=WAL` (readers never block the writer), `busy_timeout=30000` and
+  `synchronous=NORMAL`.
+- Write sessions start with `BEGIN IMMEDIATE`: the write lock is taken at the start of the transaction. Two
+  workers can never claim the same job, and a read-then-write never fails half way with "database is locked".
+- Alembic migrations from the first version, in batch mode (SQLite cannot alter most columns in place).
+  `accc serve` upgrades automatically, after copying the database to `data/backups/` with SQLite's online backup
+  API. The newest 10 backups are kept.
+- The database must live on a local disk. `accc doctor` fails if the data folder is inside OneDrive, Google Drive,
+  Dropbox, iCloud or Box, because sync clients corrupt live SQLite files.
+
+**Consequences.**
+- No server to install or secure. One file to back up.
+- One writer at a time. That is plenty for one operator and a handful of workers. Moving to PostgreSQL later
+  means replacing the SQLite-specific engine settings; the models and migrations stay.
+
+Details: [`database.md`](database.md).
+
+## ADR-004: Pull-based worker protocol with leases
+
+**Context.** Workers can crash, lose their network or be cut off when a free notebook session ends. The blueprint
+asks for a pull-based worker, but a notebook in the cloud cannot reach a PC behind a home router without a tunnel,
+and Colab's free tier forbids tunnels and long-running workers ([`blueprint-review.md`](blueprint-review.md) §2.1–2.2).
+
+**Decision.**
+- Protocol `accc.job/1`: the worker claims a job, sends heartbeats, uploads each output with its SHA-256, then
+  reports completion or failure.
+- A claim returns a **lease**: a random token that is valid for 120 seconds and renewed by each heartbeat. Only a
+  hash of the token is stored. Every worker call must present it, so a stale worker can never overwrite the
+  result of a newer attempt.
+- When a lease expires, the maintenance task puts the job back in the queue. On the last allowed attempt
+  (3 by default), the job fails instead.
+- A repeated completion from the same lease gets the same answer again (`duplicate: true`) instead of an error.
+  Cancellation travels in the heartbeat's answer.
+- One manifest format for every transport: HTTP pull for local workers now, and a storage-backed exchange for
+  cloud notebooks in Milestone 3 (a Google Drive folder for Colab, the Kaggle API for Kaggle).
+
+**Consequences.**
+- No job is lost when a worker disappears; it is retried, with a limit.
+- The server never needs to reach a worker, so no port is opened on the Acer.
+- Work can be done twice if a worker vanishes after finishing but before reporting. Results are imported only
+  once.
+
+Details: [`cloud-workers.md`](cloud-workers.md).
+
+## ADR-005: Deny-by-default spend and licence policy
+
+**Context.** The zero-additional-spend rule must hold even when someone (or an agent) makes a mistake. Free tiers
+change, and model licences differ between code and weights.
+
+**Decision.** Pure rules in `accc/domain/policy.py`, applied to every job:
+- **Spend.** `paid` and `unknown` providers are always refused. `trial` providers need an approved
+  `enable_trial_provider` request. A provider must be integrated (`available`) and switched on by the operator.
+  Every provider needs a recorded source for its facts. Remote providers also need a `verified_on` date no older
+  than 180 days.
+- **Licences.** A model with an `unknown` licence is refused everywhere. `non_commercial` and `conditional` models
+  are refused on monetised channels, and allowed with a warning elsewhere. On monetised channels, even an `allowed`
+  model needs a verification date.
+- The check runs at three moments: when the job is created, when generation is approved, and when a worker claims
+  it. Changing facts can therefore stop a job that was fine an hour ago.
+- Every refusal carries machine-readable reasons (`code` and `message`) that are stored on the job and shown in the
+  dashboard and CLI.
+
+**Consequences.**
+- A new provider has to be researched and recorded before it can run anything. That is slower, on purpose.
+- The rules are unit-tested without a database, because they take plain facts.
+
+## ADR-006: Three roles, and only the operator decides
+
+**Context.** Agents and workers should be able to *request* and *do* work, but money and publishing decisions
+belong to the human.
+
+**Decision.**
+- Three roles, each with its own random token (256 bits, generated by `accc init`, compared in constant time):
+  **operator** (you, in the dashboard), **agent** (Claude Code, through the CLI) and **worker** (only the
+  `/api/worker/*` routes). An internal **system** actor records automatic transitions.
+- Operator-only actions: deciding approvals, creating or changing channels (the `monetised` flag changes the
+  licence rules) and switching providers on or off. The service layer checks the role again, so a new route
+  cannot skip it.
+- The dashboard exchanges the operator token once for a signed session cookie (HMAC-SHA256, `HttpOnly`,
+  `SameSite=Strict`, 12 hours). Every change made with the cookie must also send the CSRF token in the
+  `X-ACCC-CSRF` header. Only the operator token can sign in.
+- The CLI always uses the agent token, so anything Claude Code does through it is limited to the agent role.
+
+**Consequences.**
+- There are no user accounts: whoever holds the operator token is the operator. Rotating a token means removing
+  its line from `.env`, running `uv run accc init` and restarting.
+- The agent can fill the approval queue but never empty it.
+
+Details: [`security.md`](security.md).
+
+## ADR-007: Registry files are facts; the database holds your switches
+
+**Context.** Provider facts (cost, quota, terms) and workflow recipes belong in reviewed files under Git. Whether a
+provider is in use is the operator's decision. Jobs must keep pointing at exactly the recipe they ran.
+
+**Decision.** At start-up, and with `accc registry sync`, the database is brought in line with
+`config/providers.toml` and `workflows/**/*.json`:
+- Synchronising **never switches a provider on**. The one exception is a brand-new `mock` provider that passes the
+  policy, so the first run works.
+- When a provider's policy facts change (cost class, status, source, verification date and so on), it is
+  **switched off** until the operator switches it on again. The change is written to the audit log.
+- **Workflow versions are immutable.** If a registered version's file changes, the command centre refuses to
+  start and says which file to save as the next version. Only `status` (`active`, `deprecated`, `blocked`) may
+  change in place.
+- Rows are never deleted, because jobs refer to them. Entries removed from the files are flagged instead
+  (`in_config = false` for providers and models, `deprecated` for workflows).
+
+**Consequences.**
+- Editing `providers.toml` is safe: the worst case is a provider switched off for review.
+- Every asset records the workflow ID and checksum it came from (provenance).
+
+## ADR-008: Worker outputs are verified and reviewed
+
+**Context.** A worker, especially a notebook, is less trusted than the command centre. A file that claims to be a
+PNG may not be one, and its name may be dangerous on Windows.
+
+**Decision.**
+- File names may only use letters, digits, `.`, `_` and `-`, must start with a letter or digit, be at most 128
+  characters, and must not be a Windows device name (`CON`, `NUL`, `COM1`…).
+- The extension must match the media type, and the content must match its signature or structure (PNG, JPEG,
+  WebP, WAV, MP3, MP4, SRT, VTT, JSON, plain text).
+- SHA-256 is checked during upload and again at completion. Size limits: 512 MiB per file overall, lower limits per
+  workflow and per type (2 MiB for subtitles, 5 MiB for JSON and text).
+- Each workflow declares the roles, media types and counts of its outputs. Anything else is refused.
+- Imported files are served back with `Content-Security-Policy: default-src 'none'; sandbox` and
+  `X-Content-Type-Options: nosniff`.
+- Every completed job creates an `accept_result` approval: nothing a worker makes is used before the operator has
+  seen it.
+
+**Consequences.**
+- A broken or hostile worker can waste a job attempt, but cannot plant files outside `data/` or slip an
+  unreviewed file into a project.
+
+## ADR-009: `httpx2` instead of `httpx`
+
+**Context.** The CLI and the tests need an HTTP client. Starlette 1.10 (the framework under FastAPI 0.165)
+deprecated `httpx` for its test client and warns: "Using `httpx` with `starlette.testclient` is deprecated; install
+`httpx2` instead." Checked on PyPI on 4 December 2026: `httpx2` 2.17.1, "The next generation HTTP client",
+BSD-3-Clause, maintained at [github.com/pydantic/httpx2](https://github.com/pydantic/httpx2), Python 3.11+.
+
+**Decision.** Use `httpx2` for the CLI's API client (`accc/cli/client.py`) and the tests. The parts we use
+(`Client`, `request`, `TransportError`) work as they did in `httpx`.
+
+**Consequences.**
+- One HTTP client library in the dependency tree, and no deprecation warnings.
+- The worker runtime is unaffected: it uses the standard library's `urllib` (ADR-002).
+
+## ADR-010: A dashboard with two runtime dependencies
+
+**Context.** The Milestone 1 plan listed React, Vite, TypeScript, React Router, TanStack Query and openapi-fetch.
+The dashboard has eight pages, reads JSON and refreshes every 2–5 seconds. Each extra library adds supply-chain
+risk and upgrade work, and React Router 8.5 needs Node 22.22 or newer.
+
+**Decision.**
+- Runtime: **React 19.3 and React DOM only.**
+- Build and test tools: Vite 8 (Rolldown), TypeScript 7 (the native compiler), `@vitejs/plugin-react` 6 and
+  Vitest 5.
+- Small in-house modules replace the dropped libraries: a router (`src/lib/router.tsx`, `src/lib/routes.ts`), a
+  polling data hook (`src/lib/useResource.ts`) and a fetch client (`src/api/client.ts`) that adds the CSRF header
+  and turns error bodies into readable messages. The route parsing and the fetch client have unit tests, and the
+  whole dashboard was exercised in a real browser.
+- No inline scripts or styles, so the strict Content Security Policy (ADR-013) holds. Node.js 22.12 or newer is
+  needed to build; `accc doctor` checks it.
+
+**Consequences.**
+- 44 npm packages in total, and `npm audit` reported 0 known vulnerabilities on 4 December 2026.
+- If the dashboard grows into heavy client-side caching or complex forms, revisit TanStack Query.
+
+## ADR-011: TypeScript types generated from the API schema by Python
+
+**Context.** The dashboard's types must match what the API really sends, or bugs hide until runtime. The usual
+generator, `openapi-typescript` (7.13.0), declares a peer dependency on TypeScript 5 (`^5.x`, checked on npm on
+4 December 2026), while the dashboard uses TypeScript 7.
+
+**Decision.**
+- `accc.api.typescript` (about 150 lines of Python) renders `apps/dashboard/src/api/types.gen.ts` from the app's
+  own OpenAPI schema: `uv run python -m accc.api.typescript`. With `--check` it only reports whether the file is out
+  of date, and a test fails while it is.
+- Response schemas set `json_schema_serialization_defaults_required=True`, so a field that always appears in
+  responses is required in the types instead of optional.
+
+**Consequences.**
+- No Node tool in the type chain, and no waiting for a generator to support TypeScript 7.
+- The generator handles only the JSON Schema that FastAPI and Pydantic produce. That is enough today; an unusual
+  schema construct would need a few lines added.
+
+## ADR-012: Claude Code guard rails
+
+**Context.** Claude Code runs as the operator's Windows user and can run commands. It should work through the CLI
+like any agent, never decide for the operator, never move onto API billing and never touch VODPulseClips.
+
+**Decision.** Checked into the repository:
+- `.claude/settings.json`:
+  - `forceLoginMethod: "claudeai"`, so this project only runs with a claude.ai subscription sign-in;
+  - `disableBypassPermissionsMode: "disable"`, so permission checks cannot be skipped;
+  - **deny** rules: reading `.env` and key or credential files, editing `data/`, editing any `VODPulseClips`
+    folder;
+  - **ask** rules: any command that mentions the operator token or session key variables, the approval decision
+    endpoint, or VODPulseClips;
+  - **allow** rules for tests, linting and the agent CLI commands, to keep prompts for routine work low.
+- `CLAUDE.md` with the rules that are never relaxed, and a `command-centre` skill describing the agent procedure.
+- The real enforcement stays on the server: the agent token cannot decide approvals or switch providers (ADR-006).
+
+**Consequences.**
+- Mistakes are caught early, and an approval always needs a human in the dashboard.
+- These are guard rails, not a sandbox. Deny rules cover Claude Code's own file tools and recognised shell reads,
+  not every program it starts. Ask rules match command text. Claude Code's operating-system sandbox is not
+  available on native Windows. [`security.md`](security.md) lists these limits.
+
+## ADR-013: Local-only HTTP hardening
+
+**Context.** The API controls spending and publishing, and it runs on a laptop that joins home and public
+networks. Web pages open in the same browser are a threat too.
+
+**Decision.**
+- Listen on `127.0.0.1` only. `accc serve` refuses another address unless `ACCC_ALLOW_REMOTE_BIND=true`.
+- Accept only known `Host` headers (`TrustedHostMiddleware`): this defends against DNS rebinding.
+- No CORS at all. The dashboard is served from the same origin.
+- A strict Content Security Policy (`script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none';
+  frame-ancestors 'none'`…), plus `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and
+  `Cache-Control: no-store` on the API.
+- JSON bodies are limited to 2 MiB. Uploads are limited while they stream.
+- The Swagger and ReDoc pages are off, because they load scripts from a CDN. The schema stays at
+  `/api/openapi.json`.
+
+**Consequences.**
+- The dashboard cannot be opened from a phone on the same network. That is intended.
+- Over plain HTTP on localhost the session cookie is not marked `Secure`; it is marked automatically when the
+  server is reached over HTTPS.
+
+## ADR-014: Readable IDs and string enums
+
+**Context.** IDs appear in logs, folder names and notebooks, and must not collide across machines. SQLite cannot
+change a column's constraint without rebuilding the table.
+
+**Decision.**
+- IDs are a short prefix plus a ULID, for example `job_01JF3Q8ZK6V4W2X9B7C5D1E0FA`. They sort by creation time
+  and are unique without coordination. Registry rows use their natural keys (`mock`, `mock.placeholder-image@1`).
+- Enum-like columns (statuses, cost classes, roles) are plain strings, validated in Python
+  (`accc/domain/enums.py`).
+
+**Consequences.**
+- Adding a value needs no migration. Renaming or removing one does, and that is deliberate.

@@ -1,0 +1,190 @@
+# Workers and the job protocol
+
+A **worker** is the program that makes media. It asks the command centre for a job, runs it, uploads the files and
+reports back. It never receives commands pushed from outside, and it never holds billing credentials. Why it works
+this way: ADR-004 in [`decisions.md`](decisions.md).
+
+The worker runtime is the `accc-worker` package in `cloud-workers/shared/`. It uses only the Python standard
+library (Python 3.10+), so the same code can run on the Acer and later inside a free notebook.
+
+## Running the mock worker (Milestone 1)
+
+The command centre must be running (`uv run accc serve`). In a second terminal:
+
+```bash
+uv run accc worker                     # keeps asking for work every 5 seconds; Ctrl+C stops it
+uv run accc worker --once              # one job, then exit
+uv run accc worker --exit-when-idle    # run until no job is waiting
+uv run accc-worker selftest            # check the mock handlers without a server
+```
+
+`accc worker` reads the worker token from `.env` and passes it to the worker through an environment variable, never
+the command line. It offers the `mock` provider and the `mock` engine, which make a placeholder PNG, a narration WAV
+and timed SRT captions with no GPU and no network.
+
+## The protocol, `accc.job/1`
+
+```
+worker                                          command centre
+  |  POST /api/worker/claim                 -->  picks the best queued job it may run,
+  |                                              checks the policy, leases it to this worker
+  |  <-- job manifest + lease token              (or 204: nothing is waiting)
+  |
+  |  POST .../heartbeat (running, 0%)       -->  claimed -> running, lease renewed
+  |      ...the handler works; a heartbeat every 15 s carries progress...
+  |  <-- {cancel_requested: false}               (true if someone cancelled the job)
+  |
+  |  POST .../heartbeat (uploading)         -->  running -> uploading_result
+  |  PUT  .../outputs/scene.png             -->  checks name, type, size, SHA-256, signature
+  |  POST .../complete                      -->  checks again, imports the files,
+  |  <-- {status: completed, assets, approval_id}   creates the review approval
+```
+
+If the handler fails, the worker sends `POST .../fail` with an error code, a message and whether trying again could
+help (`retryable`). The exact requests and headers are in [`api.md`](api.md#worker-only-protocol-acccjob1).
+
+### The job manifest
+
+What a worker receives when it claims a job:
+
+| Field | Meaning |
+| :- | :- |
+| `protocol` | Always `accc.job/1`. A worker that speaks another version is refused (`unsupported_protocol`). |
+| `job_id`, `attempt` | Which job, and which attempt (1, 2, …). |
+| `provider_id`, `capability` | Where it runs, and what kind of output it makes (`image`, `audio`…). |
+| `lease` | `token` (secret; send it back with every call), `expires_at`, `heartbeat_interval_seconds`. |
+| `workflow` | `id`, `key`, `version`, `engine`, `checksum` and `engine_config`. |
+| `parameters` | The job's parameters, already checked against the workflow's schema, with defaults filled in. |
+| `inputs` | Input files. Empty in Milestone 1; Milestone 2 adds downloads. |
+| `outputs` | The rules for the results: for each `role`, the allowed `media_types` and `min_count`/`max_count`. |
+| `limits` | `max_runtime_seconds` and `max_output_bytes`. |
+
+The command centre's Pydantic schemas (`accc/schemas/worker.py`) define the format. The worker parses the same JSON
+with the standard library (`accc_worker/protocol.py`), and `test_manifest_matches_the_worker_runtime` checks that
+the two agree.
+
+## Leases, heartbeats and recovery
+
+| Setting | Default | Meaning |
+| :- | :- | :- |
+| `ACCC_LEASE_SECONDS` | 120 | A claimed job stays with its worker this long after the last heartbeat. |
+| `ACCC_HEARTBEAT_INTERVAL_SECONDS` | 15 | How often the worker reports (sent to it in the manifest). |
+| `ACCC_LEASE_SWEEP_SECONDS` | 20 | How often the server looks for expired leases. |
+| `ACCC_MAX_JOB_ATTEMPTS` | 3 | Attempts before a job fails for good. |
+
+What happens when things go wrong:
+
+- **The worker disappears** (crash, closed laptop, notebook session ended). Its heartbeats stop, the lease expires,
+  and the job goes back to the queue for another attempt. On the last allowed attempt it fails with
+  `lease_expired` instead. Its half-finished uploads are deleted.
+- **A stale worker comes back.** Its lease token no longer matches, so every call it makes is refused with `409`.
+  The worker stops the job and reports nothing: the server has already moved on.
+- **Someone cancels the job.** The next heartbeat answers `cancel_requested: true`, the handler stops at its next
+  check, and the worker reports nothing. The job is already `cancelled`.
+- **The network drops for a moment.** Failed heartbeats are simply tried again at the next interval. Other calls
+  are retried 3 times after network errors or server errors (`5xx`), waiting 1, 2 and then 4 seconds. If the outage
+  outlasts the lease, the server re-queues the job.
+- **The handler runs too long.** At `max_runtime_seconds` the worker stops it and reports `timeout`, which is not
+  retried.
+- **A completion is sent twice** (for example after a lost answer). The second one gets the same answer, marked
+  `duplicate: true`.
+
+## Retries
+
+| Level | What is retried | Limit |
+| :- | :- | :- |
+| One HTTP call | Network errors and `5xx` answers | 3 retries, waiting 1 s, 2 s, 4 s |
+| One job, automatically | A failure reported as `retryable` | Until the job has used `ACCC_MAX_JOB_ATTEMPTS` attempts |
+| One job, on request | `uv run accc jobs retry <job-id>` or the dashboard's Retry button, for a `failed` job | Grants one extra attempt when none are left. The policy is checked again first. |
+
+Failure codes the runtime reports by itself:
+
+| Code | When | Retryable |
+| :- | :- | :- |
+| `unsupported_workflow` | The worker has no handler for this engine and workflow. | No |
+| `handler_crashed` | The handler raised an unexpected error (a bug). | No |
+| `invalid_outputs` | The handler produced files that break the workflow's output rules. | No |
+| `output_rejected` | The command centre refused an upload or the completion. | No |
+| `upload_failed` | The network failed during upload. | Yes |
+| `timeout` | The runtime limit was reached. | No |
+| `worker_interrupted` | The worker was stopped (Ctrl+C) during a job. | Yes |
+| `transient_error`, `fatal_error` | Defaults for a handler's `RetryableJobError` and `FatalJobError`. Handlers can use their own codes. | Yes / No |
+
+## Output checks
+
+Files are checked twice. The worker checks them before uploading (`check_outputs`: names, roles, media types,
+counts, total size), so mistakes are reported clearly. The command centre checks everything again on upload and at
+completion, because it does not trust the worker: safe file names, the extension matching the media type, the
+content matching its signature, the SHA-256, and the size limits (ADR-008).
+
+## Transports
+
+A transport is how a worker reaches the command centre. The runner and the handlers stay the same whichever
+transport is used: a transport only has to implement `claim`, `heartbeat`, `upload_output`, `complete` and `fail`
+(the `Transport` interface in `accc_worker/transport.py`).
+
+| Transport | For | Status |
+| :- | :- | :- |
+| `http_pull` | Workers on the Acer, through `/api/worker/*` | Milestone 1 (now) |
+| `folder` | Google Colab: job bundles and results in a Google Drive folder | Milestone 3 (planned) |
+| `kaggle_api` | Kaggle notebooks, pushed and collected with the official Kaggle API | Milestone 3 (planned) |
+
+A notebook in the cloud cannot reach a PC behind a home router without a tunnel, and Colab's free tier forbids
+tunnels, so cloud notebooks exchange files instead of calling the API. The manifest format stays the same. How
+leases map onto a file exchange is designed in Milestone 3.
+
+## Rules for cloud notebooks (Milestone 3)
+
+From [`blueprint-review.md`](blueprint-review.md) §2:
+
+- You start the notebook yourself. It runs a **finite batch** of jobs that were queued before it started, then
+  stops. It is not an endless polling worker.
+- **Headless only**: no web UI, no tunnel, no SSH, no remote proxy.
+- **No secrets** in notebook cells or notebook files.
+- ComfyUI starts with partner/API nodes **disabled**, and workflows that contain them are rejected before they can
+  be queued.
+- Exchange folders are cleaned after each import, because free Google Drive storage is 15 GB, shared with Gmail and
+  Photos.
+
+Plans for each platform: [`cloud-workers/colab/README.md`](../cloud-workers/colab/README.md) and
+[`cloud-workers/kaggle/README.md`](../cloud-workers/kaggle/README.md).
+
+## Writing a handler
+
+A handler is a function that receives a `JobContext` and returns the files it made:
+
+```python
+from accc_worker.context import JobContext
+from accc_worker.errors import FatalJobError
+from accc_worker.protocol import ProducedFile
+
+
+def caption_file(ctx: JobContext) -> list[ProducedFile]:
+    text = str(ctx.params["text"])  # parameters, already validated by the command centre
+    if not text.strip():
+        raise FatalJobError("text is empty", code="empty_text")
+    ctx.log("writing captions")  # kept in the job's log tail
+    ctx.progress(0.5, "writing")  # sent with the next heartbeat
+    ctx.check_cancelled()  # stops here if the job was cancelled or timed out
+    path = ctx.workdir / "captions.txt"  # a temporary folder, removed afterwards
+    path.write_text(text, encoding="utf-8")
+    return [ProducedFile(path=path, role="captions", media_type="text/plain")]
+```
+
+Rules:
+
+- Write only inside `ctx.workdir`.
+- Call `ctx.progress()` now and then. Use `ctx.sleep()` instead of `time.sleep()` and call `ctx.check_cancelled()`
+  in long loops, so cancellations and timeouts stop the job promptly.
+- Raise `RetryableJobError` for problems that may pass (a download failed) and `FatalJobError` for problems that
+  will not (bad input). Any other exception is reported as `handler_crashed`.
+- Never read secrets from files and never call a paid service.
+
+To make a handler runnable:
+
+1. Register it in `accc_worker/handlers/__init__.py` under its `(engine, workflow key)`.
+2. Add a workflow file, `workflows/<engine>/<name>.v1.json`, with its parameter schema, outputs, limits, providers
+   and model ([`workflows/README.md`](../workflows/README.md)).
+3. If the engine is new, add it to `SUPPORTED_ENGINES` in `apps/backend/accc/registry/workflows.py`. Milestone 1
+   accepts only `mock`.
+4. Add tests next to the existing ones in `cloud-workers/shared/tests/`.

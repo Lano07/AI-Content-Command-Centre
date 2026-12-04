@@ -1,0 +1,132 @@
+# HTTP API
+
+The command centre's API, served by `uv run accc serve` at `http://127.0.0.1:8000/api`. The dashboard, the `accc`
+CLI and the workers all use it. The machine-readable schema is at `/api/openapi.json`. The Swagger and ReDoc pages
+are switched off, because they load scripts from a CDN.
+
+## Signing in
+
+| Who | How | Allowed routes |
+| :- | :- | :- |
+| Operator (you, in the dashboard) | `POST /api/auth/login` with the operator token, then a session cookie. Every change (`POST`, `PUT`, `PATCH`, `DELETE`) must also send the `X-ACCC-CSRF` header with the `csrf_token` from the login answer or from `GET /api/auth/me`. A bearer token works as well. | Everything except the worker routes |
+| Agent (Claude Code, through the CLI) | `Authorization: Bearer <agent token>` | The staff routes below |
+| Worker | `Authorization: Bearer <worker token>` | Only `/api/worker/*` |
+
+The tokens are in `.env` (created by `uv run accc init`). A missing or wrong token gets `401`; a valid token for
+the wrong role gets `403` with the code `wrong_role`. Sessions last 12 hours (`ACCC_SESSION_HOURS`).
+
+## Errors
+
+Errors raised by the command centre have one shape:
+
+```json
+{"detail": {"code": "policy_denied", "message": "the policy refuses this job now", "reasons": [{"code": "provider_disabled", "message": "provider 'mock' is disabled"}]}}
+```
+
+- `code` is stable and meant for programs; `message` is meant for people.
+- `invalid_parameters` (job parameters that break the workflow's schema) adds `problems`: a list of strings.
+- `policy_denied` adds `reasons`: a list of `{code, message}`.
+- A request body that does not match the schema (an unknown field, a wrong type) gets FastAPI's standard `422`
+  answer, where `detail` is a list of `{loc, msg, type}` objects.
+
+| Status | Codes |
+| :- | :- |
+| 400 | `bad_request`; a `Host` header that is not allowed gets a plain-text 400 |
+| 401 | `unauthorized`, `session_expired`, `invalid_login` |
+| 403 | `wrong_role`, `csrf`, `operator_only`, `forbidden` |
+| 404 | `not_found` |
+| 409 | `conflict`, `invalid_transition`, `lease_conflict` |
+| 413 | `payload_too_large` |
+| 422 | `invalid`, `invalid_parameters`, `policy_denied`, and the upload checks: `unsupported_protocol`, `invalid_filename`, `invalid_role`, `invalid_media_type`, `missing_checksum`, `checksum_mismatch`, `invalid_content`, `missing_output`, `size_mismatch`, `duplicate_output`, `output_count`, `output_too_large` |
+| 500 | `registry_error` (the registry files are broken; the server log says how) |
+
+## Limits
+
+- JSON bodies: 2 MiB.
+- Output uploads: 512 MiB per file (`ACCC_MAX_UPLOAD_BYTES`), lowered by the workflow's `max_output_bytes` and by the
+  media type (2 MiB for subtitles, 5 MiB for JSON and text).
+- Jobs, projects, approvals, files and the audit log are listed newest first; channels by name; providers, models
+  and workflows by ID. Where a list takes `limit`, it defaults to 100 (files: 200) and is capped at 500
+  (files: 1000).
+
+## Routes
+
+### Open (no sign-in)
+
+| Method and path | What it does |
+| :- | :- |
+| `GET /api/health` | `{"status": "ok", "version": ...}` |
+| `POST /api/auth/login` | Body `{"token": "<operator token>"}`. Sets the session cookie and returns `{role, csrf_token, expires_at}`. Only the operator token is accepted. |
+| `POST /api/auth/logout` | Clears the session cookie (`204`). |
+| `GET /api/auth/me` | Who is calling. Needs a valid cookie or token. Returns the CSRF token again after a page reload. |
+| `GET /api/openapi.json` | The API schema. |
+
+### Staff (operator or agent)
+
+| Method and path | What it does |
+| :- | :- |
+| `GET /api/system/status` | Job counts by status, pending approvals, workers online, providers switched on, approval rules, limits, database revision. |
+| `GET /api/channels` | Channels. `?include_archived=true` adds archived ones. |
+| `GET /api/channels/{id}` | One channel. |
+| `GET /api/projects` | Projects. Filters: `channel_id`, `status`, `include_archived`. |
+| `POST /api/projects` | Create a project: `{channel_id, title, format, brief}`. `201`. |
+| `GET /api/projects/{id}` | A project with its channel, jobs, files and approvals. |
+| `PATCH /api/projects/{id}` | Change `title`, `format`, `status` or `brief`, or archive it with `{"archived": true}`. |
+| `GET /api/jobs` | Jobs. Filters: `status` (repeatable), `project_id`, `limit`. |
+| `POST /api/jobs` | Request a job: `{project_id, workflow_id, parameters, title, priority, provider_id}`. `workflow_id` is `key@version`, or a bare key for the newest active version. `provider_id` defaults to the workflow's first provider. `201`, with the new status (see below). |
+| `GET /api/jobs/{id}` | A job with its history (`events`), files (`assets`) and the worker's log tail. |
+| `POST /api/jobs/{id}/cancel` | Cancel: `{"reason": "..."}`. A running worker is told at its next heartbeat. |
+| `POST /api/jobs/{id}/retry` | Retry a `failed` job. The policy runs again first. |
+| `GET /api/approvals` | Approvals. Filters: `status`, `project_id`, `subject_id`, `limit`. |
+| `GET /api/approvals/{id}` | One approval. |
+| `GET /api/assets` | Files. Filters: `project_id`, `job_id`, `status`, `limit`. |
+| `GET /api/assets/{id}` | One file's record (media type, size, SHA-256, provenance). |
+| `GET /api/assets/{id}/content` | The file itself, served with `Content-Security-Policy: default-src 'none'; sandbox`. |
+| `GET /api/providers`, `GET /api/providers/{id}` | Providers, each with `policy: {can_enable, needs_approval, reasons}`. |
+| `GET /api/models` | Models and their licences. |
+| `GET /api/workflows`, `GET /api/workflows/{id}` | Workflows, including each `parameters_schema`. |
+| `GET /api/workers` | Workers seen, and whether each is online (seen in the last 90 seconds). |
+| `GET /api/audit` | The audit log. Filters: `subject_id`, `limit`; page back with `before_id`. |
+
+`POST /api/jobs` answers with the job's status:
+
+| Status | Meaning |
+| :- | :- |
+| `awaiting_approval` | Waiting for the operator. `approval_id` names the approval. |
+| `queued` | Generation approval is switched off; waiting for a worker. |
+| `blocked_by_policy` | Refused. `policy_reasons` lists why. The job is kept for the record. |
+
+### Operator only
+
+| Method and path | What it does |
+| :- | :- |
+| `POST /api/approvals/{id}/decision` | `{"decision": "approve" \| "reject", "note": "..."}`. |
+| `POST /api/channels` | Create a channel: `{name, kind, audience, monetised, language, description}`. `201`. |
+| `PATCH /api/channels/{id}` | Change a channel, including `monetised`, or archive it with `{"archived": true}`. |
+| `PATCH /api/providers/{id}` | `{"enabled": true \| false, "note": "..."}`. Switching on a `trial` provider returns an `approval_id` instead of switching it on. |
+
+### Worker only (protocol `accc.job/1`)
+
+| Method and path | What it does |
+| :- | :- |
+| `POST /api/worker/claim` | `{worker_id, providers, engines, protocol: "accc.job/1"}`. Returns a job manifest with a lease, or `204` when nothing is waiting. |
+| `POST /api/worker/jobs/{id}/heartbeat` | Header `X-ACCC-Lease`. Body `{phase: "running" \| "uploading", progress, message}`. Returns `{lease_expires_at, cancel_requested}`. |
+| `PUT /api/worker/jobs/{id}/outputs/{filename}` | Headers `X-ACCC-Lease`, `X-ACCC-Output-Role`, `X-ACCC-SHA256` and `Content-Type` (the media type). The body is the raw file. `201`. |
+| `POST /api/worker/jobs/{id}/complete` | Header `X-ACCC-Lease`. Body `{outputs: [{filename, role, media_type, sha256, size, metadata}], metrics, log_tail}`. |
+| `POST /api/worker/jobs/{id}/fail` | Header `X-ACCC-Lease`. Body `{error: {code, message}, retryable, log_tail}`. |
+
+A lease that is unknown, expired or replaced by a newer attempt gets `409 lease_conflict`. The protocol is
+described in [`cloud-workers.md`](cloud-workers.md).
+
+## Response headers
+
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Resource-Policy: same-origin`, a `Permissions-Policy` that blocks the camera, microphone, location and
+payments, and a Content Security Policy. API responses also carry `Cache-Control: no-store`. There are no CORS
+headers.
+
+## Changing the API
+
+After changing a schema in `apps/backend/accc/schemas/`, regenerate the dashboard's types with
+`uv run python -m accc.api.typescript`. A test fails while `apps/dashboard/src/api/types.gen.ts` is out of date.
