@@ -1,0 +1,222 @@
+import { type ReactNode, useState } from "react";
+import { api } from "../api/endpoints";
+import type { ApprovalOut } from "../api/types.gen";
+import { AssetPreview, type PreviewAsset } from "../components/AssetPreview";
+import {
+  Badge,
+  Empty,
+  KeyValues,
+  Loading,
+  Notice,
+  PageHeader,
+  Problem,
+  Reasons,
+  Section,
+} from "../components/ui";
+import { asArray, asRecord, asText, formatDateTime, sentence, timeAgo } from "../lib/format";
+import { Link } from "../lib/router";
+import { jobPath, projectPath } from "../lib/routes";
+import { useResource } from "../lib/useResource";
+
+function reasonsOf(value: unknown): { code: string; message: string }[] {
+  return asArray(value).map((item) => {
+    const record = asRecord(item);
+    return { code: asText(record.code), message: asText(record.message) };
+  });
+}
+
+function previewAssets(value: unknown): PreviewAsset[] {
+  return asArray(value).map((item) => {
+    const record = asRecord(item);
+    return {
+      id: asText(record.id),
+      filename: asText(record.filename),
+      media_type: asText(record.media_type),
+      size_bytes: Number(record.size_bytes ?? 0),
+      role: asText(record.role),
+    };
+  });
+}
+
+function ApprovalDetails({ approval }: { approval: ApprovalOut }) {
+  const details = asRecord(approval.details);
+  switch (approval.action) {
+    case "run_generation": {
+      const parameters = asRecord(details.parameters);
+      return (
+        <>
+          <KeyValues
+            items={[
+              ["Workflow", <code>{asText(details.workflow_id)}</code>],
+              ["Provider", `${asText(details.provider_id)} (${asText(details.provider_cost_class)})`],
+              ["Model", asText(details.model_id) || "-"],
+            ]}
+          />
+          <h3>Parameters</h3>
+          <KeyValues
+            items={Object.entries(parameters).map(([key, value]): [string, ReactNode] => [key, asText(value)])}
+          />
+          <Reasons reasons={[]} warnings={reasonsOf(details.warnings)} />
+        </>
+      );
+    }
+    case "accept_result": {
+      const metrics = Object.entries(asRecord(details.metrics));
+      return (
+        <>
+          <div className="assets">
+            {previewAssets(details.assets).map((asset) => (
+              <AssetPreview key={asset.id} asset={asset} />
+            ))}
+          </div>
+          {metrics.length > 0 ? (
+            <>
+              <h3>Metrics</h3>
+              <KeyValues items={metrics.map(([key, value]): [string, ReactNode] => [key, asText(value)])} />
+            </>
+          ) : null}
+        </>
+      );
+    }
+    case "enable_trial_provider":
+      return (
+        <>
+          <Notice tone="warning">
+            Trial credits can turn into charges. Approve only if no payment method is attached to
+            this account.
+          </Notice>
+          <KeyValues
+            items={[
+              ["Provider", asText(details.provider_id)],
+              ["Cost class", asText(details.cost_class)],
+              ["Source", asText(details.source)],
+              ["Note", asText(details.note)],
+            ]}
+          />
+        </>
+      );
+    default:
+      return <pre className="code-block">{JSON.stringify(details, null, 2)}</pre>;
+  }
+}
+
+function ApprovalCard({ approval, onDecided }: { approval: ApprovalOut; onDecided: () => void }) {
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = approval.status === "pending";
+
+  async function decide(decision: "approve" | "reject") {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.approvals.decide(approval.id, { decision, note });
+      onDecided();
+    } catch (caught) {
+      setError(caught);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <article className="card approval" aria-labelledby={`approval-${approval.id}`}>
+      <div className="card-header">
+        <div>
+          <p className="eyebrow">{sentence(approval.action)}</p>
+          <h2 id={`approval-${approval.id}`}>{approval.title}</h2>
+          <p className="muted">
+            {approval.summary}
+            <br />
+            Requested by {approval.requested_by}, <span title={formatDateTime(approval.requested_at)}>{timeAgo(approval.requested_at)}</span>
+            {approval.subject_type === "job" ? (
+              <>
+                {" "}· <Link to={jobPath(approval.subject_id)}>job</Link>
+              </>
+            ) : null}
+            {approval.project_id ? (
+              <>
+                {" "}· <Link to={projectPath(approval.project_id)}>project</Link>
+              </>
+            ) : null}
+          </p>
+        </div>
+        <Badge value={approval.status} />
+      </div>
+      <ApprovalDetails approval={approval} />
+      {pending ? (
+        <div className="decision">
+          <label htmlFor={`note-${approval.id}`}>Note (optional, kept in the audit log)</label>
+          <textarea
+            id={`note-${approval.id}`}
+            rows={2}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <Problem error={error} />
+          <div className="actions">
+            <button type="button" className="primary" disabled={busy} onClick={() => decide("approve")}>
+              Approve
+            </button>
+            <button type="button" className="danger" disabled={busy} onClick={() => decide("reject")}>
+              Reject
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="muted">
+          {sentence(approval.status)} by {approval.decided_by ?? "-"} {timeAgo(approval.decided_at)}
+          {approval.decision_note ? `: "${approval.decision_note}"` : ""}
+        </p>
+      )}
+    </article>
+  );
+}
+
+export function ApprovalsPage({ onDecided }: { onDecided?: () => void }) {
+  const [showDecided, setShowDecided] = useState(false);
+  const approvals = useResource(
+    (signal) =>
+      showDecided
+        ? api.approvals.list({ limit: 50 }, { signal }).then((rows) => rows.filter((a) => a.status !== "pending"))
+        : api.approvals.list({ status: "pending" }, { signal }),
+    [showDecided],
+    5000,
+  );
+  return (
+    <>
+      <PageHeader
+        title="Approvals"
+        subtitle="Requests that need your decision. Agents and workers can ask; only you decide."
+        actions={
+          <div className="filters" role="group" aria-label="Which approvals">
+            <button type="button" className={showDecided ? "chip" : "chip selected"} aria-pressed={!showDecided} onClick={() => setShowDecided(false)}>
+              Waiting
+            </button>
+            <button type="button" className={showDecided ? "chip selected" : "chip"} aria-pressed={showDecided} onClick={() => setShowDecided(true)}>
+              Decided
+            </button>
+          </div>
+        }
+      />
+      <Problem error={approvals.error} />
+      {approvals.data === undefined ? (
+        <Loading />
+      ) : approvals.data.length === 0 ? (
+        <Section title={showDecided ? "Decided" : "Waiting"}>
+          <Empty>{showDecided ? "Nothing decided yet." : "Nothing is waiting for you."}</Empty>
+        </Section>
+      ) : (
+        approvals.data.map((approval) => (
+          <ApprovalCard
+            key={approval.id}
+            approval={approval}
+            onDecided={() => {
+              approvals.reload();
+              onDecided?.();
+            }}
+          />
+        ))
+      )}
+    </>
+  );
+}

@@ -11,6 +11,7 @@ import os
 import platform
 import shutil
 import socket
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -240,16 +241,54 @@ def run_checks(settings: Settings) -> list[Check]:
         "dashboard",
         "built"
         if dist.is_file()
-        else "not built: run `npm --prefix apps/dashboard ci` then `... run build`",
+        else "not built: run `npm --prefix apps/dashboard ci` and "
+        "`npm --prefix apps/dashboard run build`",
     )
+    node = shutil.which("node")
+    if node is None:
+        add("INFO", "node", "not found (only needed to build the dashboard)")
+    else:
+        version = node_version(node)
+        if version is None:
+            add("WARN", "node", f"found ({node}) but `node --version` did not answer")
+        elif version < MIN_NODE:
+            wanted = ".".join(map(str, MIN_NODE))
+            add("WARN", "node", f"{_dotted(version)} found; the dashboard build needs {wanted}+")
+        else:
+            add("OK", "node", f"{_dotted(version)} ({node})")
     for tool, why in (
-        ("node", "builds the dashboard"),
         ("git", "version control"),
         ("ffmpeg", "rendering, from Milestone 2"),
     ):
         found = shutil.which(tool)
         add("INFO", tool, f"found ({found})" if found else f"not found ({why})")
     return checks
+
+
+MIN_NODE = (22, 12)  # Vite 8 and Vitest 5 need Node 20.19+ or 22.12+; package.json asks for 22.12+
+
+
+def parse_node_version(text: str) -> tuple[int, int, int] | None:
+    """``"v22.23.5"`` -> ``(22, 23, 5)``; anything else -> None."""
+    parts = text.strip().removeprefix("v").split(".")
+    if len(parts) != 3 or not all(part.isdigit() for part in parts):
+        return None
+    return int(parts[0]), int(parts[1]), int(parts[2])
+
+
+def node_version(executable: str) -> tuple[int, int, int] | None:
+    try:
+        # The path comes from shutil.which("node"), not from user input.
+        result = subprocess.run(  # noqa: S603
+            [executable, "--version"], capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_node_version(result.stdout) if result.returncode == 0 else None
+
+
+def _dotted(version: tuple[int, ...]) -> str:
+    return ".".join(map(str, version))
 
 
 def format_checks(checks: list[Check]) -> list[str]:

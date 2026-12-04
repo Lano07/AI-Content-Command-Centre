@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from accc.cli import app
 from accc.cli.agent import _parse_params
+from accc.cli.doctor import MIN_NODE, parse_node_version
 from accc.config import get_settings, load_settings
 from accc.database.migrate import current_revision, head_revision
 from accc.database.session import Database
@@ -105,3 +106,11 @@ def test_parameters_from_the_command_line() -> None:
         "loud": True,
         "name": "42",
     }
+
+
+def test_node_versions_are_read_for_the_dashboard_check() -> None:
+    assert parse_node_version("v22.23.5\n") == (22, 23, 5)
+    assert parse_node_version("v20.11.1") == (20, 11, 1)
+    for text in ("", "v22.1", "node 22", "v22.x.1"):
+        assert parse_node_version(text) is None
+    assert (20, 11, 1) < MIN_NODE <= (22, 23, 5)

@@ -10,15 +10,15 @@ from fastapi.staticfiles import StaticFiles
 
 NOT_BUILT = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>AI Content Command Centre</title></head>
-<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto;">
+<body>
 <h1>AI Content Command Centre</h1>
 <p>The API is running, but the dashboard has not been built yet.</p>
-<p>Build it once with:</p>
-<pre>npm --prefix apps/dashboard install
+<p>Build it once (needs Node.js 22.12 or newer), from the project folder:</p>
+<pre>npm --prefix apps/dashboard ci
 npm --prefix apps/dashboard run build</pre>
-<p>Then reload this page. During dashboard development use <code>npm run dev</code> instead
-(see README).</p>
+<p>Then reload this page. To work on the dashboard itself, see the README.</p>
 </body></html>"""
+# No inline styles: the Content-Security-Policy (style-src 'self') would block them.
 
 
 def mount_dashboard(app: FastAPI, dist: Path) -> None:

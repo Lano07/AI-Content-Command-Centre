@@ -15,9 +15,16 @@ class Schema(BaseModel):
 
 
 class Out(BaseModel):
-    """Base for responses built from ORM objects."""
+    """Base for responses built from ORM objects.
 
-    model_config = ConfigDict(from_attributes=True)
+    Every field is always present in a response (defaults included), so the
+    published schema marks them all as required. Generated client types (the
+    dashboard's ``types.gen.ts``) then match what the API really sends.
+    """
+
+    model_config = ConfigDict(
+        from_attributes=True, json_schema_serialization_defaults_required=True
+    )
 
 
 def limit_json_size(value: dict[str, Any], *, limit: int = MAX_JSON_FIELD_CHARS) -> dict[str, Any]:
