@@ -1,0 +1,171 @@
+{
+  "key": "editing.vertical-short",
+  "version": 2,
+  "name": "Vertical Short (1080x1920)",
+  "description": "Renders scene images, narration and captions into a vertical MP4 with gentle motion, burned-in captions and normalised sound, then checks it (resolution, codecs, frame rate, duration, loudness). Version 2: each image can start on its own words of the narration (from the narration's timings), and an optional music bed plays under the voice.",
+  "engine": "ffmpeg",
+  "capability": "editing",
+  "providers": [
+    "local-cpu"
+  ],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "motion": {
+        "enum": [
+          "ken_burns",
+          "still"
+        ],
+        "default": "ken_burns",
+        "description": "ken_burns: slow zooms and pans; still: no movement"
+      },
+      "fps": {
+        "enum": [
+          24,
+          25,
+          30
+        ],
+        "default": 30,
+        "description": "Frames per second"
+      },
+      "quality": {
+        "enum": [
+          "draft",
+          "standard",
+          "high"
+        ],
+        "default": "standard",
+        "description": "draft renders fastest; high looks best and takes longest"
+      },
+      "caption_size": {
+        "type": "integer",
+        "minimum": 32,
+        "maximum": 120,
+        "default": 72,
+        "description": "Caption text size in pixels"
+      },
+      "caption_position": {
+        "enum": [
+          "lower",
+          "middle"
+        ],
+        "default": "lower",
+        "description": "Where captions sit on the screen"
+      },
+      "loudness_lufs": {
+        "type": "number",
+        "minimum": -24,
+        "maximum": -9,
+        "default": -14,
+        "description": "Target loudness (YouTube plays at -14 LUFS)"
+      },
+      "max_duration_seconds": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 180,
+        "default": 60,
+        "description": "Longest allowed video, in seconds"
+      },
+      "end_padding_seconds": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 3,
+        "default": 0.5,
+        "description": "Seconds of picture after the narration ends"
+      },
+      "scene_words": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "minItems": 1,
+        "maxItems": 30,
+        "description": "Narration words each image covers, in order (needs the timings input)"
+      },
+      "music_volume_db": {
+        "type": "number",
+        "default": -18,
+        "minimum": -40,
+        "maximum": -6,
+        "description": "Music level below the narration, in dB (needs a music input)"
+      },
+      "music_ducking": {
+        "type": "boolean",
+        "default": true,
+        "description": "Turn the music down further while the narration speaks"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "role": "images",
+      "media_types": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ],
+      "min_count": 1,
+      "max_count": 30
+    },
+    {
+      "role": "narration",
+      "media_types": [
+        "audio/wav",
+        "audio/mpeg"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    },
+    {
+      "role": "captions",
+      "media_types": [
+        "application/x-subrip"
+      ],
+      "min_count": 0,
+      "max_count": 1
+    },
+    {
+      "role": "timings",
+      "media_types": [
+        "application/json"
+      ],
+      "min_count": 0,
+      "max_count": 1
+    },
+    {
+      "role": "music",
+      "media_types": [
+        "audio/wav",
+        "audio/mpeg"
+      ],
+      "min_count": 0,
+      "max_count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "role": "video",
+      "media_types": [
+        "video/mp4"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    },
+    {
+      "role": "report",
+      "media_types": [
+        "application/json"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    }
+  ],
+  "limits": {
+    "max_runtime_seconds": 3600,
+    "max_output_bytes": 536870912
+  },
+  "engine_config": {}
+}

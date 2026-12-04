@@ -20,6 +20,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 from accc_worker.narration import Timed
@@ -51,6 +52,10 @@ class RenderSettings:
     loudness: float = -14.0
     max_duration: float = 60.0
     end_padding: float = 0.5
+    # Version 2: narration words per image (scene timing) and the music bed.
+    scene_words: tuple[int, ...] = ()
+    music_volume: float = -18.0  # dB relative to the narration's loudness
+    music_ducking: bool = True
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> RenderSettings:
@@ -63,6 +68,9 @@ class RenderSettings:
             loudness=float(params.get("loudness_lufs", -14.0)),
             max_duration=float(params.get("max_duration_seconds", 60)),
             end_padding=float(params.get("end_padding_seconds", 0.5)),
+            scene_words=tuple(int(n) for n in params.get("scene_words") or ()),
+            music_volume=float(params.get("music_volume_db", -18.0)),
+            music_ducking=bool(params.get("music_ducking", True)),
         )
 
 
@@ -74,6 +82,79 @@ def scene_frames(total_seconds: float, fps: int, count: int) -> list[int]:
     total = max(count, round(total_seconds * fps))
     base, extra = divmod(total, count)
     return [base + (1 if i < extra else 0) for i in range(count)]
+
+
+#: A new scene's image appears up to this long before its first word is spoken.
+SCENE_LEAD_SECONDS = 0.25
+
+
+class SceneTimingError(ValueError):
+    pass
+
+
+def scene_cuts(scene_words: Sequence[int], words: Sequence[dict[str, Any]]) -> list[float]:
+    """When each scene's image appears, from the narration's word timings.
+
+    ``scene_words`` says how many narration words each image covers, in order (a storyboard
+    reuses the script's exact words). The first image starts at 0. Each next image appears
+    as its first word begins, a little earlier when there is a pause before it, and never
+    before the previous scene's last word has ended.
+    """
+    if not scene_words or any(n < 1 for n in scene_words):
+        raise SceneTimingError("every scene needs at least one word")
+    if sum(scene_words) != len(words):
+        raise SceneTimingError(
+            f"the scenes cover {sum(scene_words)} words but the narration has {len(words)}"
+        )
+    cuts = [0.0]
+    index = 0
+    for count in scene_words[:-1]:
+        index += count
+        previous_end = float(words[index - 1]["end"])
+        next_start = float(words[index]["start"])
+        cuts.append(max(previous_end, next_start - SCENE_LEAD_SECONDS))
+    return cuts
+
+
+def timed_scene_frames(cuts: Sequence[float], total_seconds: float, fps: int) -> list[int]:
+    """Frames per image so that image ``i`` appears at ``cuts[i]``; they add up exactly."""
+    total = max(len(cuts), round(total_seconds * fps))
+    marks = [min(round(cut * fps), total) for cut in cuts] + [total]
+    frames: list[int] = []
+    for start, end in pairwise(marks):
+        frames.append(max(1, end - start))
+    # Rounding (or a scene squeezed to one frame) may have shifted the total: fix it on the
+    # longest scene, where a frame or two is invisible.
+    longest = frames.index(max(frames))
+    frames[longest] += total - sum(frames)
+    return frames
+
+
+def music_filtergraph(
+    total_seconds: float, gain_db: float, ducking: bool, fade_seconds: float = 1.5
+) -> str:
+    """Mix the narration (input 0) with a looped music bed (input 1) into [mix].
+
+    The music is turned to ``gain_db``, faded in and out, and (``ducking``) pushed down
+    further while the narration speaks. Both streams become 48 kHz stereo first.
+    """
+    fade_out_start = max(0.0, total_seconds - 2 * fade_seconds)
+    common = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+    parts = [
+        f"[0:a]{common},apad=whole_dur={total_seconds:.3f}[voice]",
+        f"[1:a]{common},atrim=0:{total_seconds:.3f},asetpts=N/SR/TB,volume={gain_db:.2f}dB,"
+        f"afade=t=in:d={fade_seconds},afade=t=out:st={fade_out_start:.3f}:d={2 * fade_seconds}"
+        "[bed]",
+    ]
+    if ducking:
+        parts += [
+            "[voice]asplit=2[say][key]",
+            "[bed][key]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[ducked]",
+            "[say][ducked]amix=inputs=2:duration=first:normalize=0[mix]",
+        ]
+    else:
+        parts.append("[voice][bed]amix=inputs=2:duration=first:normalize=0[mix]")
+    return ";\n".join(parts) + "\n"
 
 
 def motion_filter(index: int, frames: int, settings: RenderSettings) -> str:

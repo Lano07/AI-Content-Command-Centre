@@ -234,3 +234,49 @@ def test_tool_locations_come_from_the_environment(tmp_path: Path) -> None:
 def test_settings_are_read_from_parameters(quality: str) -> None:
     settings = RenderSettings.from_params({"quality": quality, "fps": 24, "loudness_lufs": -16})
     assert (settings.quality, settings.fps, settings.loudness) == (quality, 24, -16.0)
+
+
+# -- version 2: scene timing and music ------------------------------------------------------
+
+
+def timed_words(*spans: tuple[float, float]) -> list[dict[str, Any]]:
+    return [{"text": f"w{i}", "start": a, "end": b} for i, (a, b) in enumerate(spans)]
+
+
+def test_scenes_start_on_their_first_word() -> None:
+    from accc_worker.render import SCENE_LEAD_SECONDS, SceneTimingError, scene_cuts
+
+    words = timed_words((0.1, 0.4), (0.5, 0.9), (1.6, 2.0), (2.05, 2.4), (2.45, 3.0))
+    # A pause before scene 2: its image appears a little before its first word.
+    assert scene_cuts([2, 3], words) == [0.0, 1.6 - SCENE_LEAD_SECONDS]
+    # No pause (a scene starting mid-sentence): never before the previous word ends.
+    assert scene_cuts([3, 1, 1], words) == [0.0, 2.0, 2.4]
+    with pytest.raises(SceneTimingError, match="cover 4 words but the narration has 5"):
+        scene_cuts([2, 2], words)
+    with pytest.raises(SceneTimingError):
+        scene_cuts([5, 0], words)
+
+
+def test_timed_frames_add_up_to_the_video() -> None:
+    from accc_worker.render import timed_scene_frames
+
+    assert timed_scene_frames([0.0, 1.0, 2.5], 4.0, 30) == [30, 45, 45]
+    frames = timed_scene_frames([0.0, 1.01, 1.02], 3.333, 30)
+    assert sum(frames) == 100 and min(frames) >= 1
+
+
+def test_music_mix_graph() -> None:
+    from accc_worker.render import music_filtergraph
+
+    graph = music_filtergraph(20.0, -21.5, ducking=True)
+    assert "volume=-21.50dB" in graph and "sidechaincompress" in graph
+    assert "afade=t=out:st=17.000:d=3.0" in graph and graph.rstrip().endswith("[mix]")
+    plain = music_filtergraph(20.0, -21.5, ducking=False)
+    assert "sidechaincompress" not in plain and "[voice][bed]amix" in plain
+
+
+def test_version_1_jobs_keep_equal_shares() -> None:
+    settings = RenderSettings.from_params({})
+    assert settings.scene_words == () and settings.music_volume == -18.0
+    v2 = RenderSettings.from_params({"scene_words": [3, 4], "music_ducking": False})
+    assert v2.scene_words == (3, 4) and not v2.music_ducking
