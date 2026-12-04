@@ -40,6 +40,8 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
 | `cloud-workers/shared/` | `accc_worker`: the worker runtime (standard library only), mock handlers |
 | `config/providers.toml` | Provider and model registry, with cost class, licence and verification facts |
 | `config/approval-policy.toml` | Which actions need approval (locked ones always do) |
+| `config/tools.toml` | Model files `accc tools install` downloads, with size, SHA-256 and licence |
+| `tools/kokoro/` | Isolated environment for Kokoro narration (pinned by its own `uv.lock`; never import it from `accc`) |
 | `workflows/<engine>/<name>.vN.json` | Versioned workflow definitions; immutable once registered |
 | `channels/`, `creative-library/` | Channel profile templates; creative library metadata |
 | `tests/e2e/` | End-to-end test: real server, CLI and worker processes |
@@ -56,6 +58,10 @@ uv run accc workflows list --json                    # includes each parameters_
 uv run accc projects create --channel <id> --title "..." --brief "..."
 uv run accc jobs create --project <id> --workflow mock.placeholder-image \
     --title "Scene 1" -p prompt="a fox in the snow" -p width=1080 -p height=1920
+uv run accc jobs create --project <id> --workflow voice.kokoro-narration -p text="..."
+uv run accc assets list --project <id> --status approved   # only approved files can be inputs
+uv run accc jobs create --project <id> --workflow editing.vertical-short \
+    --input images=<asset-id> --input narration=<asset-id> --input captions=<asset-id>
 uv run accc jobs show <job-id>
 uv run accc jobs wait <job-id>                       # until it finishes or is blocked
 uv run accc approvals list --status pending          # read-only
@@ -77,12 +83,14 @@ uv run ruff check . && uv run ruff format --check .
 npm --prefix apps/dashboard ci                       # once, or after package changes
 npm --prefix apps/dashboard run typecheck            # also: test, build
 uv run python -m accc.api.typescript                 # after changing API schemas
+uv run accc tools check                              # which worker engines are ready here
 ```
 
 - Change the API schema → regenerate `apps/dashboard/src/api/types.gen.ts` (a test
   fails while it is stale).
 - Change the database models → add an Alembic migration in
   `apps/backend/accc/database/migrations/versions/`; a test compares models and migrations.
+  Change SQLite tables in place (`op.add_column`); batch mode drops tables that others refer to (ADR-019).
 - Change a workflow → add a new file with the next version (`name.v2.json`); editing a
   registered version is refused at start-up.
 - Every change comes with tests; record architectural decisions in `docs/decisions.md`.

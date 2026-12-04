@@ -158,6 +158,14 @@ export interface HeartbeatResponse {
   cancel_requested: boolean;
 }
 
+/** Which approved files a job may take as input, for one role. */
+export interface InputRuleOut {
+  role: string;
+  media_types: string[];
+  min_count: number;
+  max_count: number;
+}
+
 export type IntegrationStatus = "available" | "planned" | "excluded";
 
 export interface JobCancel {
@@ -173,6 +181,8 @@ export interface JobCreate {
   parameters?: Record<string, unknown>;
   title?: string;
   priority?: number;
+  /** Files from earlier jobs, in order (for example the scene images of a video) */
+  inputs?: JobInputIn[];
 }
 
 export interface JobDetailOut {
@@ -185,6 +195,7 @@ export interface JobDetailOut {
   status: JobStatus;
   priority: number;
   parameters: Record<string, unknown>;
+  inputs: JobInputOut[];
   attempt: number;
   max_attempts: number;
   requested_by: string;
@@ -226,6 +237,18 @@ export interface JobEventOut {
   data: Record<string, unknown>;
 }
 
+export interface JobInputIn {
+  /** An input role of the workflow */
+  role: string;
+  /** An approved file of the project */
+  asset_id: string;
+}
+
+export interface JobInputOut {
+  role: string;
+  asset_id: string;
+}
+
 export interface JobManifestOut {
   protocol: string;
   job_id: string;
@@ -235,7 +258,7 @@ export interface JobManifestOut {
   lease: LeaseOut;
   workflow: WorkflowRefOut;
   parameters: Record<string, unknown>;
-  inputs: Record<string, unknown>[];
+  inputs: ManifestInput[];
   outputs: ManifestOutputRule[];
   limits: LimitsOut;
 }
@@ -250,6 +273,7 @@ export interface JobOut {
   status: JobStatus;
   priority: number;
   parameters: Record<string, unknown>;
+  inputs: JobInputOut[];
   attempt: number;
   max_attempts: number;
   requested_by: string;
@@ -288,6 +312,16 @@ export interface LimitsOut {
 
 export interface LoginRequest {
   token: string;
+}
+
+/** An input file the worker downloads before running the job. */
+export interface ManifestInput {
+  role: string;
+  asset_id: string;
+  filename: string;
+  media_type: string;
+  size: number;
+  sha256: string;
 }
 
 export interface ManifestOutputRule {
@@ -482,6 +516,7 @@ export interface WorkflowOut {
   model_id: string | null;
   providers: string[];
   parameters_schema: Record<string, unknown>;
+  inputs: InputRuleOut[];
   outputs: OutputRuleOut[];
   limits: Record<string, unknown>;
   checksum: string;

@@ -13,6 +13,8 @@ Each file holds one JSON object::
       "model": "mock-placeholder",            # optional, must exist in providers.toml
       "providers": ["mock"],                  # providers allowed to run it
       "parameters": { JSON Schema, type object, additionalProperties false },
+      "inputs": [{"role": "images", "media_types": ["image/png"], "min_count": 1, "max_count": 20}],
+                                              # optional: approved files from earlier jobs
       "outputs": [{"role": "image", "media_types": ["image/png"], "min_count": 1, "max_count": 1}],
       "limits": {"max_runtime_seconds": 300, "max_output_bytes": 52428800},
       "engine_config": {}                     # engine-specific (e.g. a ComfyUI graph in M3)
@@ -35,8 +37,9 @@ from accc.domain.enums import Capability, WorkflowStatus
 from accc.domain.files import MEDIA_TYPES
 from accc.registry import RegistryError, canonical_checksum
 
-#: Engines this version can run. "local" tools arrive in M2, "comfyui" in M3.
-SUPPORTED_ENGINES = frozenset({"mock"})
+#: Engines this version can run: the mock engine (M1), Kokoro narration and FFmpeg
+#: rendering on the local CPU (M2). "comfyui" arrives in M3.
+SUPPORTED_ENGINES = frozenset({"mock", "kokoro", "ffmpeg"})
 
 MAX_RUNTIME_SECONDS = 12 * 3600
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024 * 1024
@@ -65,6 +68,10 @@ class OutputRuleSpec(BaseModel):
         return self
 
 
+class InputRuleSpec(OutputRuleSpec):
+    """Which files a job may take as input for one role (approved assets of its project)."""
+
+
 class LimitsSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -85,6 +92,7 @@ class WorkflowSpec(BaseModel):
     providers: list[str] = Field(min_length=1)
     status: WorkflowStatus = WorkflowStatus.ACTIVE
     parameters: dict[str, Any]
+    inputs: list[InputRuleSpec] = Field(default_factory=list)
     outputs: list[OutputRuleSpec] = Field(min_length=1)
     limits: LimitsSpec
     engine_config: dict[str, Any] = Field(default_factory=dict)
@@ -118,14 +126,20 @@ class WorkflowSpec(BaseModel):
 
     @model_validator(mode="after")
     def _unique_roles(self) -> WorkflowSpec:
-        roles = [o.role for o in self.outputs]
-        if len(roles) != len(set(roles)):
-            raise ValueError("output roles must be unique")
+        for label, rules in (("output", self.outputs), ("input", self.inputs)):
+            roles = [r.role for r in rules]
+            if len(roles) != len(set(roles)):
+                raise ValueError(f"{label} roles must be unique")
         return self
 
     def checksum(self) -> str:
-        """Content checksum. ``status`` is excluded: it may change without a new version."""
-        return canonical_checksum(self.model_dump(mode="json", exclude={"status"}))
+        """Content checksum. ``status`` is excluded: it may change without a new version.
+
+        ``inputs`` is left out while it is empty, so workflows registered before input
+        rules existed keep their checksum (and stay immutable).
+        """
+        exclude = {"status"} if self.inputs else {"status", "inputs"}
+        return canonical_checksum(self.model_dump(mode="json", exclude=exclude))
 
 
 @dataclass(frozen=True)

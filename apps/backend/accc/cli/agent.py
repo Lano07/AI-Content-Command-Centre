@@ -57,6 +57,16 @@ def _emit(data: Any, as_json: bool, render: Callable[[Any], None]) -> None:
         render(data)
 
 
+def _parse_inputs(items: list[str]) -> list[dict[str, str]]:
+    inputs = []
+    for item in items:
+        role, sep, asset_id = item.partition("=")
+        if not sep or not role.strip() or not asset_id.strip():
+            fail(f"--input must look like role=asset-id, got '{item}'")
+        inputs.append({"role": role.strip(), "asset_id": asset_id.strip()})
+    return inputs
+
+
 def _parse_params(params: list[str], params_json: str | None) -> dict[str, Any]:
     values: dict[str, Any] = {}
     if params_json:
@@ -267,6 +277,14 @@ def jobs_create(
         str | None, typer.Option(help="Provider id (default: workflow's first)")
     ] = None,
     priority: Annotated[int, typer.Option(help="-10 (low) to 10 (high)")] = 0,
+    input_: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--input",
+            "-i",
+            help="Input file as role=asset-id (repeatable, in order), e.g. images=ast_...",
+        ),
+    ] = None,
     as_json: JsonFlag = False,
     server: ServerOption = None,
 ) -> None:
@@ -278,6 +296,7 @@ def jobs_create(
         "title": title,
         "priority": priority,
         "provider_id": provider,
+        "inputs": _parse_inputs(input_ or []),
     }
     with api(server) as client:
         data = client.post("/jobs", body)
@@ -400,12 +419,18 @@ def approvals_list(
 def assets_list(
     project: Annotated[str | None, typer.Option(help="Project id")] = None,
     job: Annotated[str | None, typer.Option(help="Job id")] = None,
+    status: Annotated[
+        str | None,
+        typer.Option(
+            help="pending_review, approved or rejected (only approved files can be inputs)"
+        ),
+    ] = None,
     as_json: JsonFlag = False,
     server: ServerOption = None,
 ) -> None:
     """List generated files."""
     with api(server) as client:
-        data = client.get("/assets", project_id=project, job_id=job)
+        data = client.get("/assets", project_id=project, job_id=job, status=status)
     _emit(
         data,
         as_json,

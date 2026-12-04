@@ -7,8 +7,8 @@ allowed, which output files must come back, and runtime/size limits).
 | Folder | Contents | Arrives in |
 |---|---|---|
 | `mock/` | Placeholder image and mock narration (no GPU, no network) | M1 (now) |
-| `voice/` | Kokoro narration, caption alignment | M2 |
-| `editing/` | FFmpeg render templates for vertical Shorts | M2 |
+| `voice/` | Kokoro narration with timed captions (`voice.kokoro-narration`) | M2 (now) |
+| `editing/` | FFmpeg vertical Short renderer with export checks (`editing.vertical-short`) | M2 (now) |
 | `image/` | ComfyUI/diffusers image workflows for free notebooks | M3 |
 | `video/` | Video-model experiments (Wan 2.2 TI2V-5B, LTX) | M8 |
 
@@ -22,4 +22,7 @@ Rules (checked when the command centre starts and by `uv run accc registry check
 - `providers` must exist in `config/providers.toml` and offer the workflow's capability.
 - `model` (optional) must exist in `config/providers.toml`; its licence is checked
   against the channel (monetised channels need `commercial_use = "allowed"`).
-- Only the `mock` engine is accepted in Milestone 1.
+- `inputs` (optional) lists the files a job may take from earlier jobs: for each `role`,
+  the allowed `media_types` and `min_count`/`max_count`. A job's inputs must be approved
+  files of the same project. A workflow without inputs leaves the field out.
+- Engines accepted: `mock`, `kokoro` and `ffmpeg`.

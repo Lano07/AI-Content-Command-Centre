@@ -90,6 +90,41 @@ class OutputRule:
         )
 
 
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True)
+class InputRef:
+    """An input file the worker downloads before running the job."""
+
+    role: str
+    asset_id: str
+    filename: str
+    media_type: str
+    size: int
+    sha256: str
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> InputRef:
+        if not isinstance(data, dict):
+            raise ProtocolError("each manifest input must be an object")
+        ref = cls(
+            role=_require(data, "role", str),
+            asset_id=_require(data, "asset_id", str),
+            filename=_require(data, "filename", str),
+            media_type=_require(data, "media_type", str),
+            size=int(_require(data, "size", int)),
+            sha256=_require(data, "sha256", str),
+        )
+        if not SAFE_FILENAME.match(ref.filename):
+            raise ProtocolError(f"input filename '{ref.filename}' is not allowed")
+        if not SAFE_FILENAME.match(ref.asset_id):
+            raise ProtocolError(f"input asset id '{ref.asset_id}' is not allowed")
+        if not _SHA256.match(ref.sha256):
+            raise ProtocolError(f"input '{ref.filename}' has an invalid sha256")
+        return ref
+
+
 @dataclass(frozen=True)
 class Limits:
     max_runtime_seconds: float
@@ -113,7 +148,7 @@ class JobManifest:
     lease: Lease
     workflow: WorkflowRef
     parameters: dict[str, Any]
-    inputs: tuple[dict[str, Any], ...]
+    inputs: tuple[InputRef, ...]
     outputs: tuple[OutputRule, ...]
     limits: Limits
 
@@ -135,7 +170,7 @@ class JobManifest:
             lease=Lease.from_dict(_require(data, "lease", dict)),
             workflow=WorkflowRef.from_dict(_require(data, "workflow", dict)),
             parameters=dict(_require(data, "parameters", dict)),
-            inputs=tuple(data.get("inputs") or ()),
+            inputs=tuple(InputRef.from_dict(i) for i in data.get("inputs") or ()),
             outputs=tuple(OutputRule.from_dict(o) for o in _require(data, "outputs", list)),
             limits=Limits.from_dict(_require(data, "limits", dict)),
         )

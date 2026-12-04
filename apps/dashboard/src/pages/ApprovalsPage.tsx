@@ -38,11 +38,17 @@ function previewAssets(value: unknown): PreviewAsset[] {
   });
 }
 
+/** Input files listed on a generation request ({role, asset_id, filename, ...}). */
+function inputAssets(value: unknown): PreviewAsset[] {
+  return previewAssets(asArray(value).map((item) => ({ ...asRecord(item), id: asRecord(item).asset_id })));
+}
+
 function ApprovalDetails({ approval }: { approval: ApprovalOut }) {
   const details = asRecord(approval.details);
   switch (approval.action) {
     case "run_generation": {
       const parameters = asRecord(details.parameters);
+      const inputs = inputAssets(details.inputs);
       return (
         <>
           <KeyValues
@@ -52,6 +58,16 @@ function ApprovalDetails({ approval }: { approval: ApprovalOut }) {
               ["Model", asText(details.model_id) || "-"],
             ]}
           />
+          {inputs.length > 0 ? (
+            <>
+              <h3>Input files</h3>
+              <div className="assets">
+                {inputs.map((asset) => (
+                  <AssetPreview key={`${asset.role}-${asset.id}`} asset={asset} />
+                ))}
+              </div>
+            </>
+          ) : null}
           <h3>Parameters</h3>
           <KeyValues
             items={Object.entries(parameters).map(([key, value]): [string, ReactNode] => [key, asText(value)])}

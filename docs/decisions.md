@@ -19,8 +19,14 @@ replaces the old one; don't rewrite history. Format: context, decision, conseque
 | [ADR-012](#adr-012-claude-code-guard-rails) | Claude Code guard rails | Accepted |
 | [ADR-013](#adr-013-local-only-http-hardening) | Local-only HTTP hardening | Accepted |
 | [ADR-014](#adr-014-readable-ids-and-string-enums) | Readable IDs and string enums | Accepted |
+| [ADR-015](#adr-015-local-tools-run-in-isolated-environments-with-checked-downloads) | Local tools run in isolated environments, with checked downloads | Accepted (M2) |
+| [ADR-016](#adr-016-job-inputs-are-approved-files-of-the-same-project) | Job inputs are approved files of the same project | Accepted (M2) |
+| [ADR-017](#adr-017-narration-one-sentence-at-a-time-word-times-estimated) | Narration: one sentence at a time, word times estimated | Accepted (M2) |
+| [ADR-018](#adr-018-the-worker-validates-every-export-before-returning-it) | The worker validates every export before returning it | Accepted (M2) |
+| [ADR-019](#adr-019-migrations-change-sqlite-tables-in-place) | Migrations change SQLite tables in place | Accepted (M2) |
+| [ADR-020](#adr-020-deferred-from-milestone-2) | Deferred from Milestone 2 | Accepted (M2) |
 
-All records: decided 4 December 2026, Milestone 1.
+ADR-001 to ADR-014: decided 4 December 2026, Milestone 1. ADR-015 to ADR-020: 4 December 2026, Milestone 2.
 
 ---
 
@@ -315,3 +321,112 @@ change a column's constraint without rebuilding the table.
 
 **Consequences.**
 - Adding a value needs no migration. Renaming or removing one does, and that is deliberate.
+
+## ADR-015: Local tools run in isolated environments, with checked downloads
+
+**Context.** Milestone 2 brings the first real tools: Kokoro (a Python machine-learning stack) and FFmpeg. ML
+packages are large, change often and pin their own versions; some parts (phonemizer, espeak-ng) are GPL-3.0.
+
+**Decision.**
+- Kokoro lives in its own uv project, `tools/kokoro/`, with versions pinned by `tools/kokoro/uv.lock`
+  (kokoro-onnx 0.6.1, onnxruntime 1.32, numpy 2.5). `uv run accc tools install` creates `tools/kokoro/.venv` from the
+  lock file. The control plane's environment never imports any of it.
+- The worker runs that environment's Python directly (`tools/kokoro/.venv/.../python synthesize.py`), so a
+  cancellation stops exactly one process. The script only turns sentences into audio; timing, captions and joining
+  the audio happen in the standard-library worker.
+- Model files are listed in `config/tools.toml` with URL, size, SHA-256, licence and source, checked on
+  4 December 2026. The installer refuses a file whose checksum differs and never leaves a half-downloaded file.
+- FFmpeg is the operator's installed copy (Windows: `winget install Gyan.FFmpeg`). The worker checks the build has
+  the filters and encoders it needs, and offers only the engines that are ready (`accc-worker engines`).
+
+**Consequences.**
+- Updating Kokoro means changing the pin, re-locking and re-installing: deliberate, reviewable steps.
+- The GPL components run only inside that environment on the operator's computer; nothing of them is copied
+  into this repository, and the audio produced is the operator's.
+
+## ADR-016: Job inputs are approved files of the same project
+
+**Context.** A video is made from the results of earlier jobs. Those results must be ones the operator has seen,
+must belong to the same production, and must carry their licence restrictions along.
+
+**Decision.**
+- A workflow declares input rules (role, media types, counts). A job lists its inputs in order
+  (`[{role, asset_id}]`); each must be an **approved** file of the **same project**, of an allowed type.
+  Problems are returned together with the code `invalid_inputs`.
+- The manifest lists each input with its size and SHA-256. The worker downloads it from
+  `/api/worker/jobs/{id}/inputs/{asset_id}` with its lease and checks both before the handler starts.
+- The policy checks the licence of the model behind every input file (from the file's provenance) against the
+  channel, at creation, approval and claim (`input_model_..._on_monetised`).
+- Workflows registered before input rules existed keep their checksum: an empty `inputs` list is left out of it.
+
+**Consequences.**
+- Nothing unreviewed can slip into a video, and a monetised channel cannot launder a non-commercial image.
+- An input is chosen per job; a reusable "scene list" waits for the M4 storyboard.
+
+## ADR-017: Narration: one sentence at a time, word times estimated
+
+**Context.** Burned-in captions need to know when words are spoken. kokoro-onnx 0.6.1 can report phoneme timings,
+but only for model files that include a duration output, and the released `kokoro-v1.0.onnx` does not. Adding
+faster-whisper just to align our own known text would add a second ML stack.
+
+**Decision.**
+- Synthesise one sentence at a time. Sentence starts and ends are then exact.
+- Inside a sentence, share the speaking time out by each word's length in phonemes (letters when the phonemes do
+  not line up with the words). When the number of silent gaps matches the number of commas, use the gaps as anchors.
+- Captions are short (up to 4 words or 24 characters by default), break after punctuation, bridge short gaps so they
+  do not flicker, and hold the last line briefly.
+
+**Consequences.**
+- Captions change on the natural pauses; within a clause a word may be off by a fraction of a second.
+- If a future model export reports durations, the handler can use them instead without changing anything else.
+
+## ADR-018: The worker validates every export before returning it
+
+**Context.** A Short must meet fixed technical rules, and a bad file should never reach the review queue.
+
+**Decision.**
+- The renderer builds one FFmpeg filter graph and passes it from a file (`-/filter_complex` on FFmpeg 7 and newer,
+  `-filter_complex_script` before that), so long caption lists never hit Windows' command-line limit.
+- Captions are drawn with `drawtext`, using a bold system font copied into the job folder (Arial on Windows; set
+  `ACCC_CAPTION_FONT` to choose another), so no file path in the filter graph needs escaping.
+- Loudness: raise the level by the measured shortfall and limit the peaks, measure again, correct the gain, until
+  within 0.3 LU of the target (default -14 LUFS). FFmpeg's `loudnorm` alone fell short on short clips (about
+  -15.2 LUFS in tests).
+- After rendering, ffprobe and a loudness measurement check codec, resolution, pixel format, frame rate, audio
+  codec and rate, duration, size, loudness and true peak. Any failure fails the job (not retried) with the list of
+  failed checks; on success the report is returned with the video.
+
+**Consequences.**
+- Every video in the review queue already meets the technical rules; the operator reviews content, not settings.
+- The checks run where the video is made. A remote renderer (not planned) would need the same checks server-side.
+
+## ADR-019: Migrations change SQLite tables in place
+
+**Context.** The first draft of migration 0002 used Alembic's batch mode, which rebuilds a table by copying it and
+dropping the original. A test that upgrades a Milestone 1 database holding a job failed: SQLite's foreign keys
+forbid dropping `workflows` while jobs refer to it. On a real database, `accc serve` would not have started.
+
+**Decision.**
+- Prefer statements SQLite runs in place: `ALTER TABLE ... ADD COLUMN` (with a constant default for existing rows)
+  and, for downgrades, `ALTER TABLE ... DROP COLUMN` (SQLite 3.35 or newer; Python 3.11+ ships newer).
+- Use batch mode only when there is no in-place statement, and then test the upgrade against a database with rows
+  in every table that refers to the changed one.
+- `test_upgrading_a_milestone_1_database_keeps_its_rows` stays as the guard.
+
+**Consequences.**
+- Upgrades on the operator's real database keep their data and need no foreign-key tricks.
+
+## ADR-020: Deferred from Milestone 2
+
+**Context.** The M2 plan listed faster-whisper alignment, licensed background music and an `exports` table.
+
+**Decision.**
+- **faster-whisper:** deferred to M7, where imported footage has no known text. Its code and weight licences are
+  still unreviewed, so the policy keeps refusing it.
+- **Background music:** deferred to M4, with the creative library, so every track carries a recorded licence.
+- **`exports` table:** deferred to M6. Until uploads exist, the video and its check report are simply the render
+  job's assets, reviewed through the normal result approval.
+
+**Consequences.**
+- M2 stays small: one isolated ML tool, FFmpeg, and no new tables beyond the input columns.
+

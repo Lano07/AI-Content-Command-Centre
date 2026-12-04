@@ -11,6 +11,7 @@ from typing import Any
 
 from accc_worker.errors import JobCancelled
 from accc_worker.protocol import JobManifest
+from accc_worker.tools import ToolConfig
 
 
 @dataclass
@@ -23,6 +24,9 @@ class JobContext:
 
     manifest: JobManifest
     workdir: Path
+    tools: ToolConfig = field(default_factory=ToolConfig)
+    #: Downloaded input files by role, in the order the job lists them.
+    inputs: dict[str, list[Path]] = field(default_factory=dict)
     cancel_event: threading.Event = field(default_factory=threading.Event)
     cancel_reason: str = ""
     _progress: float = 0.0

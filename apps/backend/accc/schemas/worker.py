@@ -50,6 +50,17 @@ class LimitsOut(Out):
     max_output_bytes: int
 
 
+class ManifestInput(Out):
+    """An input file the worker downloads before running the job."""
+
+    role: str
+    asset_id: str
+    filename: str
+    media_type: str
+    size: int
+    sha256: str
+
+
 class JobManifestOut(Out):
     protocol: str
     job_id: str
@@ -59,7 +70,7 @@ class JobManifestOut(Out):
     lease: LeaseOut
     workflow: WorkflowRefOut
     parameters: dict[str, Any]
-    inputs: list[dict[str, Any]]
+    inputs: list[ManifestInput]
     outputs: list[ManifestOutputRule]
     limits: LimitsOut
 

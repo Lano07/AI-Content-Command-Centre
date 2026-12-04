@@ -15,14 +15,14 @@ Snapshot: **4 December 2026**. Sources were checked on that date.
 - **Verified.** When the tier, quota and terms were last checked at the source. A remote provider whose check is
   older than 180 days is refused until someone checks again and updates `verified_on`.
 - **Switched on?** Not stored in the file. You switch providers on and off on the dashboard's Providers page.
-  Today only `mock` is on.
+  `mock` is on from the start; switch on `local-cpu` once `uv run accc tools install` has run.
 
 ## Providers
 
 | ID | Name | Runs | Transport | Cost class | Status | Verified | Source |
 | :- | :- | :- | :- | :- | :- | :- | :- |
 | `mock` | Mock worker (placeholder media) | local | `http_pull` | free | available | 2026-12-04 | this repository (`accc_worker/handlers/mock.py`) |
-| `local-cpu` | Local CPU worker (FFmpeg, Kokoro, faster-whisper) | local | `http_pull` | free | planned (M2) | 2026-12-04 | your own computer; no external service |
+| `local-cpu` | Local CPU worker (Kokoro narration, FFmpeg rendering) | local | `http_pull` | free | available | 2026-12-04 | your own computer; no external service |
 | `kaggle-free` | Kaggle notebooks (free GPU quota) | remote | `kaggle_api` | free | planned (M3) | 2026-12-04 | [Kaggle notebooks docs](https://www.kaggle.com/docs/notebooks) |
 | `colab-free` | Google Colab (free tier) | remote | `folder` | free | planned (M3) | 2026-12-04 | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
 | `hf-zerogpu` | Hugging Face ZeroGPU Space (free account) | remote | none | free | planned | 2026-12-04 | [ZeroGPU docs](https://huggingface.co/docs/hub/spaces-zerogpu) |
@@ -31,6 +31,8 @@ Snapshot: **4 December 2026**. Sources were checked on that date.
 
 ### Quotas and notes
 
+- **`local-cpu`**: runs on your computer, so there is no quota. Kokoro runs in its own isolated environment
+  (`tools/kokoro`); FFmpeg is your installed copy. It offers the `audio` and `editing` capabilities.
 - **`kaggle-free`**: about 30 GPU hours per week (the number varies; see your account settings), 12-hour
   sessions, T4 or P100 GPUs. Phone verification is needed for GPU and internet access. Milestone 3 candidate for
   unattended batches driven by the official Kaggle API, with no inbound connection to your PC.
@@ -65,10 +67,10 @@ licence is refused everywhere.
 
 ### Notes
 
-- **`kokoro-82m`**: Milestone 2, on the CPU. espeak-ng (GPL-3.0) is installed separately and used as an external
-  program.
-- **`faster-whisper`**: Milestone 2. Its code and weight licences have not been reviewed, so the policy refuses it
-  until both are checked and recorded.
+- **`kokoro-82m`**: runs on the CPU through kokoro-onnx 0.6.1 in the isolated `tools/kokoro` environment. Its
+  phonemizer and the bundled espeak-ng library are GPL-3.0; they stay inside that environment.
+- **`faster-whisper`**: deferred to Milestone 7 (imported footage). Its code and weight licences have not been
+  reviewed, so the policy refuses it until both are checked and recorded.
 - **`sdxl-base-1.0`**: Milestone 3 benchmark candidate. Commercial use is allowed with use-based restrictions.
   The runner's code licence (ComfyUI or diffusers) is recorded when it is integrated.
 - **`flux2-klein-4b`**: Milestone 3 benchmark candidate (roughly 8–13 GB of GPU memory).
@@ -76,6 +78,20 @@ licence is refused everywhere.
 - **`wan2.2-ti2v-5b`**: a later experiment; it needs offloading on 16 GB GPUs. Re-check the licence file before use.
 - **`ltx-2.5`**: free commercial use only for entities under $10M annual revenue, and not an open-source licence.
   The weights are gated.
+
+## Tool downloads
+
+From [`config/tools.toml`](../config/tools.toml): files `uv run accc tools install` downloads into `data/models/`.
+Each is refused unless its size and SHA-256 match.
+
+| File | Size | SHA-256 | Licence | Source |
+| :- | -: | :- | :- | :- |
+| `kokoro/kokoro-v1.0.onnx` | 325.5 MB | `7d5df8ecf7d4…3636a6c5` | Apache-2.0 (Kokoro-82M weights, converted to ONNX) | [kokoro-onnx release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0), [model card](https://huggingface.co/hexgrad/Kokoro-82M) |
+| `kokoro/voices-v1.0.bin` | 28.2 MB | `bca610b8308e…1fbf7d` | Apache-2.0 (Kokoro-82M voices) | same |
+
+The Kokoro environment itself (kokoro-onnx 0.6.1, onnxruntime 1.32, numpy 2.5 and their dependencies) is pinned by
+`tools/kokoro/uv.lock`. Licences, checked 4 December 2026: kokoro-onnx MIT, onnxruntime MIT, espeakng-loader MIT
+(it bundles espeak-ng, GPL-3.0), phonemizer GPL-3.0+.
 
 ## Adding or changing a provider or model
 

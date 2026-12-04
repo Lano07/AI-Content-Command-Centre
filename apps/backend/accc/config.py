@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     config_dir: Path = Path("config")
     workflows_dir: Path = Path("workflows")
     dashboard_dist: Path = Path("apps/dashboard/dist")
+    tools_dir: Path = Path("tools")  # isolated tool environments (tools/kokoro)
+    models_dir: Path | None = None  # downloaded model files; default <data>/models
 
     secret_key: SecretStr | None = None
     operator_token: SecretStr | None = None
@@ -91,6 +93,14 @@ class Settings(BaseSettings):
     @property
     def backups_path(self) -> Path:
         return self.data_path / "backups"
+
+    @property
+    def models_path(self) -> Path:
+        return self._resolve(self.models_dir) if self.models_dir else self.data_path / "models"
+
+    @property
+    def tools_path(self) -> Path:
+        return self._resolve(self.tools_dir)
 
     @property
     def config_path(self) -> Path:

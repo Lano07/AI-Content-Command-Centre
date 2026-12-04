@@ -19,15 +19,18 @@ from typing import Any
 
 from accc_worker.context import JobContext
 from accc_worker.errors import (
+    FatalJobError,
     JobCancelled,
     JobError,
     LeaseLostError,
     ProtocolError,
     RequestRejected,
+    RetryableJobError,
     TransportError,
 )
 from accc_worker.handlers import Handler, get_handler
 from accc_worker.protocol import JobManifest, check_outputs
+from accc_worker.tools import ToolConfig
 from accc_worker.transport import Transport, UploadedOutput
 
 log = logging.getLogger("accc_worker")
@@ -91,6 +94,7 @@ class Worker:
         workdir_root: Path | None = None,
         keep_workdirs: bool = False,
         handler_lookup: Any = get_handler,
+        tools: ToolConfig | None = None,
     ) -> None:
         if not worker_id or len(worker_id) > 64:
             raise ValueError("worker_id must be 1-64 characters")
@@ -101,6 +105,7 @@ class Worker:
         self.workdir_root = workdir_root
         self.keep_workdirs = keep_workdirs
         self._lookup = handler_lookup
+        self.tools = tools if tools is not None else ToolConfig.from_environment()
 
     def run_once(self) -> JobOutcome | None:
         """Claim and process at most one job. Returns ``None`` when no job was waiting."""
@@ -160,7 +165,7 @@ class Worker:
         root = Path(
             tempfile.mkdtemp(prefix=f"{job_id}-a{manifest.attempt}-", dir=self.workdir_root)
         )
-        ctx = JobContext(manifest=manifest, workdir=root)
+        ctx = JobContext(manifest=manifest, workdir=root, tools=self.tools)
         started = time.monotonic()
         heartbeat = _Heartbeat(self.transport, ctx, started)
         try:
@@ -170,8 +175,12 @@ class Worker:
                 return JobOutcome(job_id, "lease_lost", "lease lost before start")
             heartbeat.start()
             try:
+                ctx.inputs = self._download_inputs(manifest, ctx)
                 files = handler(ctx)
                 ctx.check_cancelled()
+            except LeaseLostError:
+                heartbeat.lease_lost = True
+                return JobOutcome(job_id, "lease_lost", "lease lost while downloading inputs")
             except JobCancelled as cancelled:
                 return self._cancelled(manifest, ctx, heartbeat, cancelled.reason)
             except JobError as error:
@@ -236,6 +245,36 @@ class Worker:
             heartbeat.stop_event.set()
             if not self.keep_workdirs:
                 shutil.rmtree(root, ignore_errors=True)
+
+    def _download_inputs(self, manifest: JobManifest, ctx: JobContext) -> dict[str, list[Path]]:
+        """Fetch the job's input files and check each one's size and sha256."""
+        if not manifest.inputs:
+            return {}
+        folder = ctx.workdir / "inputs"
+        folder.mkdir()
+        found: dict[str, list[Path]] = {}
+        for index, item in enumerate(manifest.inputs):
+            ctx.check_cancelled()
+            ctx.progress(0.0, f"downloading input {index + 1} of {len(manifest.inputs)}")
+            # Prefixed with role and position: inputs from different jobs often share a name.
+            target = folder / f"{item.role}_{index:02d}_{item.filename}"
+            try:
+                self.transport.download_input(manifest, item, target)
+            except LeaseLostError:
+                raise
+            except RequestRejected as error:
+                raise FatalJobError(str(error), code="input_unavailable") from None
+            except TransportError as error:
+                raise RetryableJobError(str(error), code="input_download_failed") from None
+            size = target.stat().st_size
+            if size != item.size or sha256_file(target) != item.sha256:
+                raise RetryableJobError(
+                    f"input {item.filename} arrived damaged (size {size}, expected {item.size})",
+                    code="input_corrupted",
+                )
+            found.setdefault(item.role, []).append(target)
+        ctx.log(f"downloaded {len(manifest.inputs)} input file(s)")
+        return found
 
     def _cancelled(
         self, manifest: JobManifest, ctx: JobContext, heartbeat: _Heartbeat, reason: str

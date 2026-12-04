@@ -39,8 +39,8 @@ Both commit when the block ends without an error and roll back otherwise. One se
 | `projects` | a video in production | Belongs to a channel. Archived, never deleted. |
 | `providers` | a place where jobs can run | Facts come from `config/providers.toml`; `enabled` is your switch. `facts_checksum` detects changed facts. |
 | `models` | an AI model | Code licence and weights licence are separate columns, plus `commercial_use` and `verified_on`. |
-| `workflows` | one immutable workflow version | ID `<key>@<version>`; `checksum` guards against edits. |
-| `jobs` | one generation request | Status, parameters, attempts, the current lease (hash only), progress, policy reasons, error, metrics, log tail. |
+| `workflows` | one immutable workflow version | ID `<key>@<version>`; `checksum` guards against edits; `inputs` holds its input rules. |
+| `jobs` | one generation request | Status, parameters, input files (`inputs`, in order), attempts, the current lease (hash only), progress, policy reasons, error, metrics, log tail. |
 | `job_events` | one job state change | The job's complete, append-only history: from, to, who, message. |
 | `approvals` | one request for your decision | Action, subject, details shown on the card, and who decided, when, with what note. |
 | `assets` | one imported file | Path relative to `data/media/`, media type, size, SHA-256, review status, provenance in `metadata`. |
@@ -60,7 +60,7 @@ Alembic scripts live in `apps/backend/accc/database/migrations/versions/`. `uv r
 to the latest version automatically before it starts.
 
 ```bash
-uv run accc db current            # prints "current: 0001  latest: 0001"
+uv run accc db current            # prints "current: 0002  latest: 0002"
 uv run accc db upgrade            # upgrade now (backup first)
 uv run accc db backup             # make a backup copy now
 ```
@@ -73,10 +73,17 @@ SQLite's online backup API, which is safe while the file is open. The newest 10 
 1. Upgrade your local database first: `uv run accc db upgrade`.
 2. Generate a migration:
    `uv run alembic -c apps/backend/alembic.ini revision --autogenerate -m "describe the change"`.
-3. Read the generated file and fix what autogenerate cannot know (renames, data changes). Migrations run in batch
-   mode, because SQLite cannot alter most columns in place.
+3. Read the generated file and fix what autogenerate cannot know (renames, data changes). Prefer statements SQLite
+   runs in place: `op.add_column` (with a `server_default` for existing rows) and, to undo it,
+   `ALTER TABLE ... DROP COLUMN`. Alembic's batch mode rebuilds the table by copying and dropping it, which fails
+   once other tables refer to its rows (ADR-019); use it only when there is no in-place statement, and test the
+   upgrade against a database with data.
 4. Run `uv run pytest`. `test_migrations_create_exactly_the_models` fails if the migrations and the models
-   disagree, and `test_upgrade_is_idempotent_and_reversible` checks that the migration can be undone.
+   disagree, `test_upgrade_is_idempotent_and_reversible` checks that the migration can be undone, and
+   `test_upgrading_a_milestone_1_database_keeps_its_rows` upgrades a database that already holds data.
+
+Migrations so far: `0001` (the initial schema) and `0002` (input rules on workflows and input files on jobs, added in
+place; existing rows get an empty list).
 
 The server refuses to start against a database that is older than the code, and says which command fixes it.
 

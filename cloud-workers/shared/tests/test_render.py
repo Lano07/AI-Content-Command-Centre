@@ -1,0 +1,236 @@
+"""Render planning and tool detection (pure functions; no FFmpeg needed)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from accc_worker.cli import ready_engines
+from accc_worker.narration import Timed
+from accc_worker.render import (
+    LIMIT,
+    RenderSettings,
+    build_filtergraph,
+    caption_filter,
+    layout_captions,
+    level_filter,
+    motion_filter,
+    parse_loudnorm,
+    scene_frames,
+    validate_export,
+    wrap_caption,
+)
+from accc_worker.tools import (
+    FfmpegInfo,
+    ToolConfig,
+    _names,
+    engine_problems,
+    parse_ffmpeg_version,
+)
+
+LOUDNORM_OUTPUT = """
+[Parsed_loudnorm_0 @ 0x55]
+{
+	"input_i" : "-22.71",
+	"input_tp" : "-4.36",
+	"input_lra" : "1.10",
+	"input_thresh" : "-32.98",
+	"output_i" : "-14.65",
+	"output_tp" : "-1.50",
+	"output_lra" : "1.00",
+	"output_thresh" : "-24.89",
+	"normalization_type" : "dynamic",
+	"target_offset" : "0.65"
+}
+"""
+
+
+def test_scene_frames_add_up_exactly() -> None:
+    frames = scene_frames(9.43, 30, 4)
+    assert sum(frames) == round(9.43 * 30)
+    assert max(frames) - min(frames) <= 1
+    assert scene_frames(0.01, 30, 3) == [1, 1, 1]  # every image gets at least one frame
+
+
+def test_motion_cycles_through_zooms_and_pans() -> None:
+    settings = RenderSettings()
+    chains = [motion_filter(i, 90, settings) for i in range(5)]
+    assert "1+0.15*on/89" in chains[0]  # zoom in
+    assert "1.15-0.15*on/89" in chains[1]  # zoom out
+    assert "(iw-iw/zoom)*on/89" in chains[2]  # pan right
+    assert "(iw-iw/zoom)*(1-on/89)" in chains[3]  # pan left
+    assert chains[4] == chains[0]
+    assert all("d=90:s=1080x1920:fps=30" in c and "scale=2160:3840" in c for c in chains)
+    still = motion_filter(0, 90, RenderSettings(motion="still"))
+    assert "zoompan=z=1:" in still and "scale=1080:1920" in still
+
+
+def test_captions_wrap_and_shrink_to_fit() -> None:
+    assert wrap_caption("short line", 20) == ["short line"]
+    assert wrap_caption("a much longer caption line here", 20) == [
+        "a much longer",
+        "caption line here",
+    ]
+    lines = layout_captions(
+        [
+            Timed("a much longer caption line here", 1.0, 2.0),
+            Timed("Supercalifragilisticexpialidocious", 2, 3),
+        ],
+        RenderSettings(caption_size=72),
+    )
+    assert [line.text for line in lines] == [
+        "a much longer",
+        "caption line here",
+        "Supercalifragilisticexpialidocious",
+    ]
+    assert lines[0].y == "h*0.72-86" and lines[1].y == "h*0.72+0"  # two rows around the centre
+    assert lines[2].size < 72  # one long word is shrunk to fit the frame
+    middle = layout_captions([Timed("hi", 0, 1)], RenderSettings(caption_position="middle"))
+    assert middle[0].y.startswith("h*0.5")
+    text = caption_filter(lines[0], "cap_000.txt", "font.ttf")
+    assert "textfile=cap_000.txt" in text and "fontfile=font.ttf" in text
+    assert "expansion=none" in text and "enable='between(t,1.000,2.000)'" in text
+
+
+def test_the_filter_graph_joins_everything() -> None:
+    settings = RenderSettings()
+    lines = layout_captions([Timed("Hello", 0.0, 1.0)], settings)
+    graph = build_filtergraph([30, 31], lines, settings, audio_index=2, total_seconds=2.03)
+    assert graph.count("zoompan=") == 2
+    assert "[v0][v1]concat=n=2:v=1:a=0,drawtext=" in graph
+    assert graph.rstrip().endswith("[aout]")
+    assert "[2:a]aresample=48000,apad=whole_dur=2.030[aout]" in graph
+    assert "format=yuv420p[vout]" in graph
+
+
+def test_level_filter_limits_the_peaks() -> None:
+    chain = level_filter(8.714)
+    assert "volume=8.71dB" in chain and f"limit={LIMIT:.4f}" in chain and "level=false" in chain
+    assert 0.79 < LIMIT < 0.8  # -2 dBFS
+
+
+def test_loudnorm_reports_are_read() -> None:
+    loud = parse_loudnorm("noise before\n" + LOUDNORM_OUTPUT)
+    assert loud is not None
+    assert (loud.input_i, loud.input_tp, loud.target_offset) == (-22.71, -4.36, 0.65)
+    assert parse_loudnorm(LOUDNORM_OUTPUT.replace('"-22.71"', '"-inf"')) is None  # silence
+    assert parse_loudnorm("no report at all") is None
+
+
+def probe(**changes: Any) -> dict[str, Any]:
+    video = {
+        "codec_type": "video",
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "pix_fmt": "yuv420p",
+        "avg_frame_rate": "30/1",
+    }
+    audio = {"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000"}
+    data = {"streams": [video, audio], "format": {"duration": "9.433", "size": "500000"}}
+    for key, value in changes.items():
+        target, _, field = key.partition("__")
+        {"video": video, "audio": audio, "format": data["format"]}[target][field] = value
+    return data
+
+
+def test_a_good_export_passes_every_check() -> None:
+    loud = parse_loudnorm(
+        LOUDNORM_OUTPUT.replace('"-22.71"', '"-14.2"').replace('"-4.36"', '"-1.8"')
+    )
+    report = validate_export(
+        probe(), loud, settings=RenderSettings(), expected_seconds=9.43, max_bytes=10**6
+    )
+    assert report["passed"], report
+    assert len(report["checks"]) == 11
+
+
+def test_a_bad_export_names_its_problems() -> None:
+    loud = parse_loudnorm(LOUDNORM_OUTPUT)  # -22.71 LUFS: far too quiet
+    bad = probe(
+        video__width=720,
+        video__avg_frame_rate="25/1",
+        audio__codec_name="mp3",
+        format__duration="70",
+    )
+    report = validate_export(
+        bad, loud, settings=RenderSettings(), expected_seconds=9.43, max_bytes=10**6
+    )
+    failed = {c["name"] for c in report["checks"] if not c["passed"]}
+    assert failed == {
+        "resolution",
+        "frame rate",
+        "audio codec",
+        "duration",
+        "maximum duration",
+        "loudness",
+    }
+    silent = validate_export(
+        probe(), None, settings=RenderSettings(), expected_seconds=9.43, max_bytes=10**6
+    )
+    assert not silent["passed"]
+
+
+def test_ffmpeg_versions_and_capabilities_are_read() -> None:
+    assert parse_ffmpeg_version("ffmpeg version 6.1.1-3ubuntu5 Copyright") == (6, 1, 1)
+    assert parse_ffmpeg_version("ffmpeg version 9.1-full_build-www.gyan.dev") == (9, 1)
+    assert parse_ffmpeg_version("ffmpeg version N-118000-gabcdef") is None
+    listing = " T.C drawtext          V->V       Draw text\n ... zoompan  V->V  Zoom\n"
+    assert _names(listing) >= {"drawtext", "zoompan"}
+    old = FfmpegInfo((6, 1), frozenset({"drawtext"}), frozenset({"aac"}))
+    assert not old.reads_options_from_files
+    assert "filter zoompan" in old.missing and "encoder libx264" in old.missing
+    assert FfmpegInfo((7, 0), frozenset(), frozenset()).reads_options_from_files
+    assert FfmpegInfo(None, frozenset(), frozenset()).reads_options_from_files  # dev build
+
+
+def test_engines_report_what_is_missing(tmp_path: Path) -> None:
+    nothing = ToolConfig()
+    problems = engine_problems(nothing)
+    assert problems["mock"] is None
+    assert "FFmpeg not found" in str(problems["ffmpeg"])
+    assert "not set" in str(problems["kokoro"])
+    tools, models = tmp_path / "tools", tmp_path / "models"
+    config = ToolConfig(tools_dir=tools, models_dir=models)
+    assert "not installed" in str(engine_problems(config)["kokoro"])
+    assert config.kokoro_python is not None
+    config.kokoro_python.parent.mkdir(parents=True)
+    config.kokoro_python.write_text("")
+    assert "model files missing" in str(engine_problems(config)["kokoro"])
+    for path in (config.kokoro_model, config.kokoro_voices):
+        assert path is not None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    assert engine_problems(config)["kokoro"] is None
+    ready, skipped = ready_engines(None, config)
+    assert ready == ["kokoro", "mock"]
+    assert set(skipped) == {"ffmpeg"}
+    assert ready_engines(["mock", "comfyui"], config) == (["mock"], {"comfyui": "unknown engine"})
+
+
+def test_tool_locations_come_from_the_environment(tmp_path: Path) -> None:
+    font = tmp_path / "font.ttf"
+    font.write_bytes(b"x")
+    config = ToolConfig.from_environment(
+        {
+            "ACCC_FFMPEG": "/opt/ffmpeg",
+            "ACCC_FFPROBE": "/opt/ffprobe",
+            "ACCC_TOOLS_DIR": str(tmp_path / "tools"),
+            "ACCC_MODELS_DIR": str(tmp_path / "models"),
+            "ACCC_CAPTION_FONT": str(font),
+        }
+    )
+    assert (config.ffmpeg, config.ffprobe, config.caption_font) == (
+        "/opt/ffmpeg",
+        "/opt/ffprobe",
+        font,
+    )
+    assert config.kokoro_model == (tmp_path / "models" / "kokoro" / "kokoro-v1.0.onnx").resolve()
+
+
+@pytest.mark.parametrize("quality", ["draft", "standard", "high"])
+def test_settings_are_read_from_parameters(quality: str) -> None:
+    settings = RenderSettings.from_params({"quality": quality, "fps": 24, "loudness_lufs": -16})
+    assert (settings.quality, settings.fps, settings.loudness) == (quality, 24, -16.0)

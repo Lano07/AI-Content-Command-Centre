@@ -109,9 +109,12 @@ def worker(
     exit_when_idle: Annotated[bool, typer.Option(help="Exit when no job is waiting")] = False,
     poll_interval: Annotated[float, typer.Option(help="Seconds between polls")] = 5.0,
     server: Annotated[str | None, typer.Option(help="Command centre URL")] = None,
+    providers: Annotated[
+        str, typer.Option(help="Providers to take jobs for, comma-separated")
+    ] = "mock,local-cpu",
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
-    """Run the local mock worker against this command centre."""
+    """Run the worker: mock media, plus Kokoro and FFmpeg when they are installed."""
     from accc.cli.client import default_server
     from accc_worker.cli import main as worker_main
 
@@ -120,13 +123,16 @@ def worker(
         fail("ACCC_WORKER_TOKEN is not set: run `uv run accc init`")
     # The worker reads its token from the environment, never from the command line.
     os.environ["ACCC_WORKER_TOKEN"] = settings.worker_token.get_secret_value()
+    # Where the isolated tool environments and model files are (see `accc tools`).
+    os.environ["ACCC_TOOLS_DIR"] = str(settings.tools_path)
+    os.environ["ACCC_MODELS_DIR"] = str(settings.models_path)
     args = [
         *(["-v"] if verbose else []),
         "run",
         "--server",
         server or default_server(settings),
         "--providers",
-        "mock",
+        *[p.strip() for p in providers.split(",") if p.strip()],
         "--poll-interval",
         str(poll_interval),
     ]

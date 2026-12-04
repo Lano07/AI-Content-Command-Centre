@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from accc_worker.protocol import JobManifest
+from accc_worker.protocol import InputRef, JobManifest
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,8 @@ class Transport(Protocol):
     def heartbeat(
         self, job: JobManifest, phase: str, progress: float, message: str
     ) -> HeartbeatResult: ...
+
+    def download_input(self, job: JobManifest, item: InputRef, destination: Path) -> None: ...
 
     def upload_output(self, job: JobManifest, output: UploadedOutput, path: Path) -> None: ...
 

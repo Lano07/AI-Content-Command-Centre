@@ -105,6 +105,15 @@ class ProjectOut(Out):
 # -- jobs ------------------------------------------------------------------------------
 
 
+class JobInputIn(Schema):
+    role: str = Field(
+        pattern=r"^[a-z][a-z0-9_]{0,63}$", description="An input role of the workflow"
+    )
+    asset_id: str = Field(
+        min_length=1, max_length=40, description="An approved file of the project"
+    )
+
+
 class JobCreate(Schema):
     project_id: str = Field(min_length=1, max_length=40)
     workflow_id: str = Field(
@@ -118,6 +127,11 @@ class JobCreate(Schema):
     parameters: dict[str, Any] = Field(default_factory=dict)
     title: str = Field(default="", max_length=200)
     priority: int = Field(default=0, ge=-10, le=10)
+    inputs: list[JobInputIn] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Files from earlier jobs, in order (for example the scene images of a video)",
+    )
 
     _parameters_size = field_validator("parameters")(limit_json_size)
 
@@ -131,6 +145,11 @@ class PolicyReasonOut(Out):
     message: str
 
 
+class JobInputOut(Out):
+    role: str
+    asset_id: str
+
+
 class JobOut(Out):
     id: str
     project_id: str
@@ -141,6 +160,7 @@ class JobOut(Out):
     status: JobStatus
     priority: int
     parameters: dict[str, Any]
+    inputs: list[JobInputOut]
     attempt: int
     max_attempts: int
     requested_by: str

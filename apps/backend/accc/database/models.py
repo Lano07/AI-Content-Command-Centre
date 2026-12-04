@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from accc import timeutil
@@ -128,6 +128,8 @@ class Workflow(Base):
     model_id: Mapped[str | None] = mapped_column(ForeignKey("models.id"), default=None)
     providers: Mapped[list[str]] = mapped_column(default=list)
     parameters_schema: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # Input rules: which approved files a job may take, per role (empty for most workflows).
+    inputs: Mapped[list[Any]] = mapped_column(default=list, server_default=text("'[]'"))
     outputs: Mapped[list[Any]] = mapped_column(default=list)
     limits: Mapped[dict[str, Any]] = mapped_column(default=dict)
     engine_config: Mapped[dict[str, Any]] = mapped_column(default=dict)
@@ -155,6 +157,8 @@ class Job(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(32), default="draft")
     priority: Mapped[int] = mapped_column(default=0)
     parameters: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # Input files, in order: [{"role": "images", "asset_id": "ast_..."}, ...]
+    inputs: Mapped[list[Any]] = mapped_column(default=list, server_default=text("'[]'"))
     attempt: Mapped[int] = mapped_column(default=0)
     max_attempts: Mapped[int] = mapped_column(default=3)
     requested_by: Mapped[str] = mapped_column(String(80))

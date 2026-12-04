@@ -80,6 +80,10 @@ class OutputRuleOut(Out):
     max_count: int
 
 
+class InputRuleOut(OutputRuleOut):
+    """Which approved files a job may take as input, for one role."""
+
+
 class WorkflowOut(Out):
     id: str
     key: str
@@ -91,6 +95,7 @@ class WorkflowOut(Out):
     model_id: str | None
     providers: list[str]
     parameters_schema: dict[str, Any]
+    inputs: list[InputRuleOut]
     outputs: list[OutputRuleOut]
     limits: dict[str, Any]
     checksum: str

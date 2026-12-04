@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from accc.registry import RegistryError
 from accc.registry.providers import load_provider_config
+from accc.registry.tools import load_tools_config
 from accc.registry.workflows import (
     LoadedWorkflow,
     ParameterError,
@@ -242,3 +243,103 @@ def test_input_is_not_modified() -> None:
     original = {"prompt": "x"}
     prepare_parameters(SCHEMA, original)
     assert original == {"prompt": "x"}
+
+
+# -- input rules and checksums (Milestone 2) ----------------------------------------------
+
+#: Checksums of the workflows registered in Milestone 1. They must never change, or
+#: existing databases would refuse to start (workflow versions are immutable).
+M1_CHECKSUMS = {
+    "mock.placeholder-image@1": "7c56d768493f29a01cf2d5b7a0e382df820c45bfbd1851212302e4a5afdfa9d6",
+    "mock.narration@1": "a2c14ffbae4b4172af2798de5aba73304bee3bb18350c4f14e3b708d2eefffd0",
+}
+
+
+def test_registered_workflow_checksums_never_change() -> None:
+    checksums = {w.spec.id: w.spec.checksum() for w in load_workflows(REPO / "workflows", REPO)}
+    for workflow_id, checksum in M1_CHECKSUMS.items():
+        assert checksums[workflow_id] == checksum, workflow_id
+
+
+def test_input_rules_count_in_the_checksum() -> None:
+    plain = WorkflowSpec.model_validate(workflow_data())
+    rule = {"role": "images", "media_types": ["image/png"], "min_count": 1, "max_count": 3}
+    with_inputs = WorkflowSpec.model_validate(workflow_data(inputs=[rule]))
+    assert with_inputs.checksum() != plain.checksum()
+    assert WorkflowSpec.model_validate(workflow_data(inputs=[])).checksum() == plain.checksum()
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        [{"role": "images", "media_types": ["image/png"]}] * 2,  # duplicate role
+        [{"role": "images", "media_types": ["application/x-msdownload"]}],
+        [{"role": "images", "media_types": ["image/png"], "min_count": 3, "max_count": 1}],
+        [{"role": "Images", "media_types": ["image/png"]}],
+    ],
+)
+def test_invalid_input_rules_are_refused(inputs: list[dict[str, Any]]) -> None:
+    with pytest.raises(ValidationError):
+        WorkflowSpec.model_validate(workflow_data(inputs=inputs))
+
+
+def test_milestone_2_workflows_are_registered() -> None:
+    specs = {w.spec.id: w.spec for w in load_workflows(REPO / "workflows", REPO)}
+    narration = specs["voice.kokoro-narration@1"]
+    assert (narration.engine, narration.model, narration.providers) == (
+        "kokoro",
+        "kokoro-82m",
+        ["local-cpu"],
+    )
+    render = specs["editing.vertical-short@1"]
+    assert render.engine == "ffmpeg"
+    assert {r.role: (r.min_count, r.max_count) for r in render.inputs} == {
+        "images": (1, 30),
+        "narration": (1, 1),
+        "captions": (0, 1),
+    }
+
+
+# -- config/tools.toml --------------------------------------------------------------------
+
+DOWNLOAD = """
+[[downloads]]
+id = "kokoro-model"
+tool = "kokoro"
+file = "kokoro/model.onnx"
+url = "https://example.org/model.onnx"
+size = 10
+sha256 = "%s"
+licence = "Apache-2.0"
+source = "https://example.org"
+verified_on = 2026-12-04
+"""
+
+
+def test_repository_tool_downloads_are_valid() -> None:
+    config = load_tools_config(REPO / "config" / "tools.toml")
+    kokoro = {d.id: d for d in config.for_tool("kokoro")}
+    assert set(kokoro) == {"kokoro-model", "kokoro-voices"}
+    assert all(d.url.startswith("https://") and len(d.sha256) == 64 for d in kokoro.values())
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ('file = "kokoro/model.onnx"', 'file = "../outside.onnx"'),
+        ('file = "kokoro/model.onnx"', 'file = "/etc/model.onnx"'),
+        ('url = "https://', 'url = "http://'),
+        ("sha256 = ", "sha256 = 'nothex' #"),
+    ],
+)
+def test_unsafe_tool_downloads_are_refused(tmp_path: Path, change: tuple[str, str]) -> None:
+    good = DOWNLOAD % ("a" * 64)
+    path = tmp_path / "tools.toml"
+    path.write_text(good, encoding="utf-8")
+    load_tools_config(path)
+    path.write_text(good.replace(*change), encoding="utf-8")
+    with pytest.raises(RegistryError):
+        load_tools_config(path)
+    path.write_text(good + good, encoding="utf-8")
+    with pytest.raises(RegistryError, match="defined twice"):
+        load_tools_config(path)

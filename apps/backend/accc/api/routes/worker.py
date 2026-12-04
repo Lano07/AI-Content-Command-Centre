@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 
 from accc.api.deps import WORKER_ONLY, get_runtime
 from accc.schemas.worker import (
@@ -38,6 +39,23 @@ def claim(
     if manifest is None:
         return Response(status_code=204)
     return manifest
+
+
+@router.get("/jobs/{job_id}/inputs/{asset_id}", response_class=FileResponse)
+def download_input(
+    job_id: str,
+    asset_id: str,
+    request: Request,
+    lease: str | None = Header(default=None, alias=LEASE_HEADER),
+    _: Principal = Depends(WORKER_ONLY),
+) -> FileResponse:
+    """Download one input file of a job this worker holds the lease for."""
+    runtime = get_runtime(request)
+    with runtime.db.read() as session:
+        found = worker.input_file(session, runtime, job_id, lease, asset_id)
+    return FileResponse(
+        found.path, media_type=found.media_type, headers={"X-ACCC-SHA256": found.sha256}
+    )
 
 
 @router.post("/jobs/{job_id}/heartbeat", response_model=HeartbeatResponse)

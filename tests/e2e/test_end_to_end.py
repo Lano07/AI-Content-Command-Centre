@@ -301,3 +301,69 @@ def test_cancelling_a_running_job_stops_the_worker(
     assert final["status"] == "cancelled"
     assert final["cancel_reason"] == "changed my mind"
     assert final["assets"] == []
+
+
+HAS_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="FFmpeg is not installed")
+def test_approved_media_renders_into_a_vertical_short(
+    centre: CommandCentre, project: dict[str, Any]
+) -> None:
+    image = create_job(
+        centre, project, "mock.placeholder-image", "prompt=a fox", "simulate_seconds=0"
+    )
+    voice = create_job(
+        centre,
+        project,
+        "mock.narration",
+        "text=A fox runs. The snow is deep.",
+        "simulate_seconds=0",
+    )
+    for job in (image, voice):
+        centre.approve(job["approval_id"])
+    worker = centre.cli("worker", "--exit-when-idle", "--poll-interval", "0.5", timeout=120)
+    assert worker.returncode == 0, worker.stdout + worker.stderr
+    files: dict[str, str] = {}
+    for job in (image, voice):
+        finished = centre.job(job["id"])
+        assert finished["status"] == "completed", finished
+        review = centre.operator.get("/api/approvals", params={"subject_id": job["id"]}).json()
+        centre.approve(next(a["id"] for a in review if a["action"] == "accept_result"))
+        files.update({a["role"]: a["id"] for a in finished["assets"]})
+
+    # Rendering runs on the local CPU provider, which only the operator can switch on.
+    agent_token = read_env_file(centre.home / ".env")["ACCC_AGENT_TOKEN"]
+    refused = httpx2.patch(
+        f"{centre.url}/api/providers/local-cpu",
+        json={"enabled": True},
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+    assert refused.status_code == 403
+    switched = centre.operator.patch(
+        "/api/providers/local-cpu", json={"enabled": True}, headers={"X-ACCC-CSRF": centre.csrf}
+    )
+    assert switched.status_code == 200, switched.text
+
+    render = centre.cli_json(
+        "jobs", "create", "--project", project["id"], "--workflow", "editing.vertical-short",
+        "-p", "quality=draft",
+        "--input", f"images={files['image']}",
+        "--input", f"narration={files['narration']}",
+        "--input", f"captions={files['captions']}",
+    )  # fmt: skip
+    assert render["status"] == "awaiting_approval", render
+    centre.approve(render["approval_id"])
+    worker = centre.cli("worker", "--exit-when-idle", "--poll-interval", "0.5", timeout=300)
+    assert worker.returncode == 0, worker.stdout + worker.stderr
+    waited = centre.cli("jobs", "wait", render["id"], "--timeout", "60", "--json")
+    assert waited.returncode == 0, waited.stdout + waited.stderr
+    finished = centre.job(render["id"])
+    assert finished["status"] == "completed", finished
+    by_role = {a["role"]: a for a in finished["assets"]}
+    assert by_role["video"]["media_type"] == "video/mp4"
+    video = centre.operator.get(by_role["video"]["content_url"]).content
+    assert video[4:8] == b"ftyp"
+    report = centre.operator.get(by_role["report"]["content_url"]).json()
+    assert report["passed"], report
+    assert report["inputs"]["images"] == 1

@@ -17,7 +17,7 @@ from typing import Any
 
 from accc_worker import PROTOCOL
 from accc_worker.errors import LeaseLostError, ProtocolError, RequestRejected, TransportError
-from accc_worker.protocol import JobManifest
+from accc_worker.protocol import InputRef, JobManifest
 from accc_worker.transport import HeartbeatResult, UploadedOutput
 
 LEASE_HEADER = "X-ACCC-Lease"
@@ -141,6 +141,52 @@ class HttpTransport:
             lease_expires_at=str(data.get("lease_expires_at", "")),
             cancel_requested=bool(data.get("cancel_requested", False)),
         )
+
+    def download_input(self, job: JobManifest, item: InputRef, destination: Path) -> None:
+        """Stream one input file to ``destination`` (the runner checks size and sha256)."""
+        url = (
+            f"{self.server}/api/worker/jobs/{job.job_id}/inputs/{urllib.parse.quote(item.asset_id)}"
+        )
+        headers = {"Authorization": f"Bearer {self._token}", LEASE_HEADER: job.lease.token}
+        partial = destination.with_name(destination.name + ".part")
+        last_error: Exception | None = None
+        for attempt in range(self.retries + 1):
+            request = urllib.request.Request(url, headers=headers, method="GET")  # noqa: S310
+            try:
+                with (
+                    urllib.request.urlopen(request, timeout=self.timeout) as response,  # noqa: S310
+                    partial.open("wb") as handle,
+                ):
+                    while chunk := response.read(1024 * 1024):
+                        handle.write(chunk)
+                partial.replace(destination)
+                return
+            except urllib.error.HTTPError as error:
+                raw = error.read()
+                try:
+                    payload = json.loads(raw) if raw else None
+                except json.JSONDecodeError:
+                    payload = {"detail": raw.decode("utf-8", "replace")[:500]}
+                if error.code == 409:
+                    raise LeaseLostError(_detail_message(payload)) from None
+                if error.code >= 500 and attempt < self.retries:
+                    last_error = TransportError(f"GET input {item.asset_id}: HTTP {error.code}")
+                    time.sleep(self.retry_delay * (2**attempt))
+                    continue
+                message = (
+                    f"GET input {item.asset_id}: HTTP {error.code}: {_detail_message(payload)}"
+                )
+                if 400 <= error.code < 500:
+                    raise RequestRejected(message, error.code) from None
+                raise TransportError(message) from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                last_error = TransportError(f"GET input {item.asset_id}: {error}")
+                if attempt < self.retries:
+                    time.sleep(self.retry_delay * (2**attempt))
+                    continue
+            finally:
+                partial.unlink(missing_ok=True)
+        raise last_error or TransportError(f"GET input {item.asset_id} failed")
 
     def upload_output(self, job: JobManifest, output: UploadedOutput, path: Path) -> None:
         quoted = urllib.parse.quote(output.filename, safe="")

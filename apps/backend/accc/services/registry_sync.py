@@ -222,6 +222,7 @@ def sync_registries(
                     model_id=spec.model,
                     providers=list(spec.providers),
                     parameters_schema=spec.parameters,
+                    inputs=[i.model_dump() for i in spec.inputs],
                     outputs=[o.model_dump() for o in spec.outputs],
                     limits=spec.limits.model_dump(),
                     engine_config=spec.engine_config,

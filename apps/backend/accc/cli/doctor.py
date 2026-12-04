@@ -7,6 +7,7 @@ plain ASCII so it can be pasted anywhere.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import platform
 import shutil
@@ -236,13 +237,14 @@ def run_checks(settings: Settings) -> list[Check]:
         else f"{settings.port} is free",
     )
     dist = settings.dashboard_path / "index.html"
+    npm = NPM_COMMAND
     add(
         "OK" if dist.is_file() else "WARN",
         "dashboard",
         "built"
         if dist.is_file()
-        else "not built: run `npm --prefix apps/dashboard ci` and "
-        "`npm --prefix apps/dashboard run build`",
+        else f"not built: run `{npm} --prefix apps/dashboard ci` and "
+        f"`{npm} --prefix apps/dashboard run build`",
     )
     node = shutil.which("node")
     if node is None:
@@ -256,13 +258,64 @@ def run_checks(settings: Settings) -> list[Check]:
             add("WARN", "node", f"{_dotted(version)} found; the dashboard build needs {wanted}+")
         else:
             add("OK", "node", f"{_dotted(version)} ({node})")
-    for tool, why in (
-        ("git", "version control"),
-        ("ffmpeg", "rendering, from Milestone 2"),
-    ):
-        found = shutil.which(tool)
-        add("INFO", tool, f"found ({found})" if found else f"not found ({why})")
+    problem = typescript_binary_problem(settings.home / "apps" / "dashboard")
+    if problem:
+        add("WARN", "typescript", problem)
+    found = shutil.which("git")
+    add("INFO", "git", f"found ({found})" if found else "not found (version control)")
+
+    # -- local tools (Milestone 2) ------------------------------------------------------
+    from accc.cli.tools import tool_config
+    from accc_worker.tools import engine_problems
+
+    engines = engine_problems(tool_config(settings))
+    add(
+        "OK" if engines["ffmpeg"] is None else "INFO",
+        "ffmpeg",
+        "ready for rendering videos" if engines["ffmpeg"] is None else str(engines["ffmpeg"]),
+    )
+    add(
+        "OK" if engines["kokoro"] is None else "INFO",
+        "kokoro",
+        "ready for narration" if engines["kokoro"] is None else str(engines["kokoro"]),
+    )
     return checks
+
+
+NPM_COMMAND = "npm.cmd" if sys.platform == "win32" else "npm"  # PowerShell may block npm.ps1
+
+
+def node_platform() -> str | None:
+    """Node's name for this computer, e.g. ``win32-x64`` or ``linux-arm64``."""
+    system = {"win32": "win32", "linux": "linux", "darwin": "darwin"}.get(sys.platform)
+    arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(
+        platform.machine().lower()
+    )
+    return f"{system}-{arch}" if system and arch else None
+
+
+def typescript_binary_problem(dashboard: Path) -> str | None:
+    """TypeScript 7 ships its compiler as a per-platform package that npm can skip.
+
+    Seen on Windows: `npm ci` finished without the compiler, and the build stopped
+    with "Unable to resolve @typescript/typescript-win32-x64".
+    """
+    package = dashboard / "node_modules" / "typescript" / "package.json"
+    target = node_platform()
+    if target is None or not package.is_file():
+        return None
+    native = dashboard / "node_modules" / "@typescript" / f"typescript-{target}" / "package.json"
+    if native.is_file():
+        return None
+    try:
+        version = json.loads(package.read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return None
+    return (
+        "TypeScript's compiler for this computer is missing, so the dashboard build will fail. "
+        f"Fix: {NPM_COMMAND} --prefix apps/dashboard install --no-save "
+        f"@typescript/typescript-{target}@{version}"
+    )
 
 
 MIN_NODE = (22, 12)  # Vite 8 and Vitest 5 need Node 20.19+ or 22.12+; package.json asks for 22.12+

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 
 from accc.api.deps import STAFF, get_runtime
-from accc.domain.enums import AssetStatus
+from accc.domain.enums import AssetKind, AssetStatus
 from accc.schemas.core import AssetOut
 from accc.security import Principal
 from accc.services import assets
@@ -18,12 +18,13 @@ def list_assets(
     project_id: str | None = None,
     job_id: str | None = None,
     status: AssetStatus | None = None,
+    kind: AssetKind | None = None,
     limit: int = Query(default=200, ge=1, le=1000),
     _: Principal = Depends(STAFF),
 ) -> list[AssetOut]:
     with get_runtime(request).db.read() as session:
         rows = assets.list_assets(
-            session, project_id=project_id, job_id=job_id, status=status, limit=limit
+            session, project_id=project_id, job_id=job_id, status=status, kind=kind, limit=limit
         )
         return [AssetOut.model_validate(r) for r in rows]
 

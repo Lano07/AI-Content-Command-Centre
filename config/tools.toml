@@ -1,0 +1,27 @@
+# Files that `uv run accc tools install` downloads for the local CPU worker.
+#
+# Each download is checked against its SHA-256 before it is used, so a changed or
+# damaged file is refused. Sources, sizes, hashes and licences were checked on the
+# date in verified_on. All of them are free; nothing here needs an account.
+
+[[downloads]]
+id = "kokoro-model"
+tool = "kokoro"
+file = "kokoro/kokoro-v1.0.onnx"   # under the models folder (data/models)
+url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
+size = 325532387
+sha256 = "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+licence = "Apache-2.0 (Kokoro-82M weights, converted to ONNX by kokoro-onnx)"
+source = "https://huggingface.co/hexgrad/Kokoro-82M"
+verified_on = 2026-12-04
+
+[[downloads]]
+id = "kokoro-voices"
+tool = "kokoro"
+file = "kokoro/voices-v1.0.bin"
+url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
+size = 28214398
+sha256 = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+licence = "Apache-2.0 (Kokoro-82M voices)"
+source = "https://huggingface.co/hexgrad/Kokoro-82M"
+verified_on = 2026-12-04
