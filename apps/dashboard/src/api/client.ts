@@ -97,7 +97,7 @@ export interface RequestOptions {
 }
 
 export async function request<T>(
-  method: "GET" | "POST" | "PATCH",
+  method: "GET" | "POST" | "PATCH" | "PUT",
   path: string,
   body?: unknown,
   options: RequestOptions = {},
@@ -143,4 +143,40 @@ export async function request<T>(
 
 export function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
+}
+
+/** The SHA-256 of a file, as lower-case hex (the server checks every upload against it). */
+export async function sha256Hex(file: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Upload a file as the raw request body (no multipart), with its checksum. */
+export async function upload<T>(path: string, file: File, mediaType: string): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": mediaType,
+    "X-ACCC-SHA256": await sha256Hex(file),
+  };
+  if (csrfToken) headers["X-ACCC-CSRF"] = csrfToken;
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method: "PUT",
+      headers,
+      body: file,
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new ApiError(0, "network", "Cannot reach the command centre. Is `uv run accc serve` still running?");
+  }
+  const text = await response.text();
+  let payload: unknown = undefined;
+  try {
+    payload = text ? JSON.parse(text) : undefined;
+  } catch {
+    payload = text;
+  }
+  if (!response.ok) throw errorFromBody(response.status, payload);
+  return payload as T;
 }

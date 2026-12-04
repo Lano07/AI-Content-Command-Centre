@@ -122,6 +122,8 @@ class ApprovalAction(StrEnum):
     SCHEDULE_PUBLISH = "schedule_publish"
     CONNECT_ACCOUNT = "connect_account"
     ENABLE_TRIAL_PROVIDER = "enable_trial_provider"
+    APPROVE_SCRIPT = "approve_script"
+    APPROVE_STORYBOARD = "approve_storyboard"
 
 
 class ApprovalStatus(StrEnum):
@@ -144,3 +146,52 @@ class AssetStatus(StrEnum):
     PENDING_REVIEW = "pending_review"
     APPROVED = "approved"
     REJECTED = "rejected"
+
+
+# -- production pipeline (Milestone 4) ------------------------------------------------
+
+
+class RequestKind(StrEnum):
+    REQUEST = "request"  # the operator asks for something
+    PITCH = "pitch"  # the agent proposes something; the operator accepts or declines
+
+
+class RequestStatus(StrEnum):
+    PROPOSED = "proposed"  # a pitch waiting for the operator
+    OPEN = "open"  # ready to be worked on
+    IN_PROGRESS = "in_progress"  # a project was started for it
+    DONE = "done"  # its video was approved
+    DECLINED = "declined"
+
+
+class DraftStatus(StrEnum):
+    """Status of one script or storyboard version."""
+
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"  # a newer version was written before this one was decided
+
+
+class ProductionStatus(StrEnum):
+    ACTIVE = "active"
+    SUPERSEDED = "superseded"  # a newer production replaced it
+
+
+class ImageSource(StrEnum):
+    SDXL = "sdxl"  # image.sdxl-scenes on Kaggle (Milestone 3)
+    PLACEHOLDER = "placeholder"  # mock.placeholder-image, for trying the pipeline
+
+
+class CheckSeverity(StrEnum):
+    NOTICE = "notice"
+    WARNING = "warning"
+
+
+class LibraryKind(StrEnum):
+    MUSIC = "music"
+
+
+class LibraryStatus(StrEnum):
+    ACTIVE = "active"
+    RETIRED = "retired"  # kept for the record; no longer offered for new videos

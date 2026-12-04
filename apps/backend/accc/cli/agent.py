@@ -6,10 +6,12 @@ approve anything: approvals are decided by the operator in the dashboard.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
@@ -451,6 +453,29 @@ def assets_list(
                 ("status", "STATUS", 15),
             ],
         ),
+    )
+
+
+@assets_app.command("download")
+def assets_download(
+    asset_id: str,
+    to: Annotated[Path, typer.Option(help="Folder to save the file in", file_okay=False)],
+    as_json: JsonFlag = False,
+    server: ServerOption = None,
+) -> None:
+    """Save a file (for example a video to review) and check its SHA-256."""
+    with api(server) as client:
+        asset = client.get(f"/assets/{asset_id}")
+        content = client.download(f"/assets/{asset_id}/content")
+    if hashlib.sha256(content).hexdigest() != asset["sha256"]:
+        fail("the downloaded file does not match its recorded SHA-256")
+    to.mkdir(parents=True, exist_ok=True)
+    target = to / f"{asset_id}-{asset['filename']}"
+    target.write_bytes(content)
+    _emit(
+        {"path": str(target), "size": len(content), "sha256": asset["sha256"]},
+        as_json,
+        lambda d: typer.echo(f"saved {d['path']} ({d['size']} bytes)"),
     )
 
 

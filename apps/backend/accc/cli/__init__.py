@@ -13,7 +13,7 @@ from __future__ import annotations
 import typer
 
 from accc import __version__
-from accc.cli import admin, agent, tools
+from accc.cli import admin, agent, pipeline, tools
 
 app = typer.Typer(
     name="accc",
@@ -38,6 +38,13 @@ app.add_typer(agent.approvals_app, name="approvals")
 app.add_typer(agent.assets_app, name="assets")
 app.add_typer(agent.providers_app, name="providers")
 app.add_typer(agent.workflows_app, name="workflows")
+app.add_typer(pipeline.requests_app, name="requests")
+app.add_typer(pipeline.sources_app, name="sources")
+app.add_typer(pipeline.scripts_app, name="scripts")
+app.add_typer(pipeline.storyboards_app, name="storyboards")
+app.add_typer(pipeline.productions_app, name="productions")
+app.add_typer(pipeline.reviews_app, name="reviews")
+app.add_typer(pipeline.library_app, name="library")
 
 
 @app.command()

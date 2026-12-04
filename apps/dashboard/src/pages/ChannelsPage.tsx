@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api/endpoints";
 import type { Audience, ChannelKind, ChannelOut, ChannelUpdate } from "../api/types.gen";
 import { Badge, Empty, Loading, PageHeader, Problem, Section } from "../components/ui";
@@ -122,6 +122,89 @@ function ChannelRow({ channel, onChanged }: { channel: ChannelOut; onChanged: (e
   );
 }
 
+/** Parse the profile text: a JSON object, or a problem to show. */
+export function parseProfile(text: string): { profile?: Record<string, unknown>; problem?: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(text.trim() || "{}");
+  } catch (error) {
+    return { problem: `Not valid JSON: ${(error as Error).message}` };
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { problem: "The profile must be a JSON object: { ... }" };
+  }
+  return { profile: value as Record<string, unknown> };
+}
+
+function ProfileEditor({ channels, onSaved }: { channels: ChannelOut[]; onSaved: () => void }) {
+  const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
+  const [text, setText] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const parsed = parseProfile(text);
+
+  // Load the chosen channel's profile when the choice changes (not on every refresh).
+  useEffect(() => {
+    const channel = channels.find((c) => c.id === channelId);
+    setText(JSON.stringify(channel?.profile ?? {}, null, 2));
+    setSaved(false);
+  }, [channelId]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!parsed.profile) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.channels.update(channelId, { profile: parsed.profile });
+      setSaved(true);
+      onSaved();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save}>
+      <p className="hint">
+        The style guide the production pipeline reads: tone, target length, voice, image source and style, music
+        level, topics to avoid. See channels/entertainment/README.md for the fields.
+      </p>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="profile-channel">Channel</label>
+          <select id="profile-channel" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+            {channels.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field field-wide">
+          <label htmlFor="profile-json">Profile (JSON)</label>
+          <textarea id="profile-json" rows={12} className="code" spellCheck={false} value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setSaved(false);
+            }} />
+          {parsed.problem ? <small className="hint">{parsed.problem}</small> : null}
+        </div>
+      </div>
+      <Problem error={error} />
+      {saved ? <p className="notice success">Profile saved.</p> : null}
+      <div className="actions">
+        <button type="submit" className="primary" disabled={busy || !parsed.profile || !channelId}>
+          Save profile
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function ChannelsPage() {
   const [showArchived, setShowArchived] = useState(false);
   const channels = useResource((signal) => api.channels.list(showArchived, { signal }), [showArchived]);
@@ -176,6 +259,11 @@ export function ChannelsPage() {
       <Section title="New channel">
         <NewChannelForm onCreated={channels.reload} />
       </Section>
+      {channels.data && channels.data.length > 0 ? (
+        <Section title="Channel profile">
+          <ProfileEditor channels={channels.data} onSaved={channels.reload} />
+        </Section>
+      ) : null}
     </>
   );
 }

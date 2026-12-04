@@ -76,10 +76,11 @@ def test_inputs_are_checked(flow, scene) -> None:  # type: ignore[no-untyped-def
         return flow.create_job(workflow, parameters=params, inputs=inputs, **kw)
 
     unknown = problems_of(
-        create([image, narration, {"role": "music", "asset_id": scene.image["id"]}])
+        create([image, narration, {"role": "sfx", "asset_id": scene.image["id"]}])
     )
     assert any(
-        p.startswith("music:") and "allowed: images, narration, captions" in p for p in unknown
+        p.startswith("sfx:") and "allowed: images, narration, captions, timings, music" in p
+        for p in unknown
     )
     assert any("images: needs 1-30 file(s), got 0" in p for p in problems_of(create([narration])))
     assert any("narration: needs 1 file(s), got 0" in p for p in problems_of(create([image])))

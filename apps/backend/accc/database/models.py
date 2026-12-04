@@ -281,3 +281,152 @@ class WorkerRecord(Base):
     first_seen_at: Mapped[datetime] = mapped_column(default=_now)
     last_seen_at: Mapped[datetime] = mapped_column(default=_now)
     current_job_id: Mapped[str | None] = mapped_column(String(40), default=None)
+
+
+# -- production pipeline (Milestone 4) --------------------------------------------
+
+
+class StudioRequest(TimestampMixin, Base):
+    """The AI Studio inbox: something to make, asked by the operator or pitched by the agent."""
+
+    __tablename__ = "requests"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    brief: Mapped[str] = mapped_column(Text, default="")
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id"), default=None, index=True
+    )
+    created_by: Mapped[str] = mapped_column(String(80))
+    decided_by: Mapped[str | None] = mapped_column(String(80), default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+
+    channel: Mapped[Channel] = relationship()
+
+
+class Source(Base):
+    """A research source: where a fact in a script comes from."""
+
+    __tablename__ = "sources"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(300))
+    publisher: Mapped[str] = mapped_column(String(200), default="")
+    accessed_on: Mapped[date]
+    excerpt: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class Script(Base):
+    """One version of a project's narration script. A version never changes once written."""
+
+    __tablename__ = "scripts"
+    __table_args__ = (UniqueConstraint("project_id", "version"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    version: Mapped[int]
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # [{"text": "...", "source_ids": ["src_..."]}]: the facts the script states, and their sources.
+    claims: Mapped[list[Any]] = mapped_column(default=list)
+    word_count: Mapped[int]
+    estimated_seconds: Mapped[float]
+    # Originality and length findings, computed when the version is written.
+    checks: Mapped[list[Any]] = mapped_column(default=list)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    approval_id: Mapped[str | None] = mapped_column(ForeignKey("approvals.id"), default=None)
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class Storyboard(Base):
+    """One version of a project's storyboard: the approved script split into scenes."""
+
+    __tablename__ = "storyboards"
+    __table_args__ = (UniqueConstraint("project_id", "version"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    script_id: Mapped[str] = mapped_column(ForeignKey("scripts.id"))
+    version: Mapped[int]
+    style: Mapped[str] = mapped_column(Text, default="")
+    negative_prompt: Mapped[str] = mapped_column(Text, default="")
+    # [{"narration": "...", "visual": "...", "notes": "..."}], in order.
+    scenes: Mapped[list[Any]] = mapped_column(default=list)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    checks: Mapped[list[Any]] = mapped_column(default=list)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    approval_id: Mapped[str | None] = mapped_column(ForeignKey("approvals.id"), default=None)
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class Production(TimestampMixin, Base):
+    """A run that turns an approved storyboard into narration, scene images and a video."""
+
+    __tablename__ = "productions"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    storyboard_id: Mapped[str] = mapped_column(ForeignKey("storyboards.id"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    image_source: Mapped[str] = mapped_column(String(16))
+    settings: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    narration_job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), default=None)
+    image_job_ids: Mapped[list[Any]] = mapped_column(default=list)
+    render_job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), default=None)
+    created_by: Mapped[str] = mapped_column(String(80))
+
+
+class EditorialReview(TimestampMixin, Base):
+    """The editorial checklist of one finished video, and the quality reviewer's report."""
+
+    __tablename__ = "editorial_reviews"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"), unique=True)
+    # {"facts_checked": {"checked": true, "by": "operator", "at": "..."}, ...}
+    answers: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # Does the video need YouTube's altered or synthetic content label? Decided by the operator.
+    synthetic_media: Mapped[bool | None] = mapped_column(default=None)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    report: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class LibraryItem(TimestampMixin, Base):
+    """Reusable creative material (music, for now) with the licence it was obtained under."""
+
+    __tablename__ = "library_items"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200))
+    filename: Mapped[str] = mapped_column(String(128))
+    # Relative to the media folder, with forward slashes.
+    stored_path: Mapped[str] = mapped_column(Text)
+    media_type: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    licence: Mapped[str] = mapped_column(String(120))
+    commercial_use: Mapped[str] = mapped_column(String(32))
+    # Credit line the licence asks for; it goes into the video description when published.
+    attribution: Mapped[str] = mapped_column(Text, default="")
+    source_url: Mapped[str] = mapped_column(Text)
+    author: Mapped[str] = mapped_column(String(200), default="")
+    verified_on: Mapped[date | None] = mapped_column(default=None)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    created_by: Mapped[str] = mapped_column(String(80))

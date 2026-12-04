@@ -33,6 +33,10 @@ ADR-008, ADR-012, ADR-013 and ADR-023 (Kaggle sign-in) in [`decisions.md`](decis
 | A non-commercial image reaches a monetised channel inside a video | The licence rules are applied to the model behind every input file, at creation, approval and claim. |
 | Your Kaggle credentials leak | The command centre never reads or passes them: the Kaggle CLI finds its own sign-in. Claude Code may not read your `.kaggle` folder or run `kaggle auth print-access-token`, and must ask before any `kaggle ... auth` or `kernels delete` command. |
 | A Kaggle notebook exposes your work or holds a secret | Notebooks are pushed private, contain no secrets (the model and packages are public), and open no connection to your computer. Prompts and images do live in your private Kaggle notebook versions, on Kaggle's servers. |
+| The agent approves its own script, storyboard or video | Script and storyboard reviews are approvals like any other: only the operator decides them. The editorial checklist can only be ticked by the operator, and the server refuses to approve a video until it is complete. The quality reviewer's report decides nothing. |
+| A music track without the right licence reaches a video | Only the operator adds tracks, with their licence record. The licence rules are checked when a track joins a project and again on every job that uses it; unknown licences are refused everywhere. |
+| An uploaded "music" file is something else | Library uploads are operator-only, limited to MP3 and WAV up to 50 MB, checked against their SHA-256 and their file signature, and served back inside the sandboxing policy. |
+| Claude Code reads a token to download a file | `accc assets download` fetches files with the agent token inside the CLI and checks their SHA-256; Claude Code never needs to see a token. Drafts go to the git-ignored `drafts/` folder. |
 
 ## Secrets
 

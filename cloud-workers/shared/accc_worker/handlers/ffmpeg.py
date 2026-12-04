@@ -25,8 +25,11 @@ from accc_worker.render import (
     layout_captions,
     level_filter,
     measure_filter,
+    music_filtergraph,
     parse_loudnorm,
+    scene_cuts,
     scene_frames,
+    timed_scene_frames,
     validate_export,
 )
 from accc_worker.tools import ffmpeg_info
@@ -84,6 +87,84 @@ def _level(
     return output, measured
 
 
+#: Filters the music bed needs, on top of the ones every render needs.
+MUSIC_FILTERS = ("afade", "aformat", "amix", "atrim", "sidechaincompress")
+
+
+def _scene_plan(
+    ctx: JobContext,
+    settings: RenderSettings,
+    images: list[Path],
+    timings: Path | None,
+    total: float,
+) -> tuple[list[int], list[float]]:
+    """Frames per image: from the narration's word timings when the job says which image
+    covers which words (version 2), otherwise equal shares."""
+    if not settings.scene_words:
+        frames = scene_frames(total, settings.fps, len(images))
+        cuts, elapsed = [], 0
+        for n in frames:
+            cuts.append(elapsed / settings.fps)
+            elapsed += n
+        return frames, cuts
+    if timings is None:
+        raise FatalJobError(
+            "scene_words needs the narration's timings file as an input", code="missing_inputs"
+        )
+    if len(settings.scene_words) != len(images):
+        raise FatalJobError(
+            f"scene_words lists {len(settings.scene_words)} scenes but {len(images)} images "
+            "were given",
+            code="scene_timing_mismatch",
+        )
+    try:
+        words = json.loads(timings.read_text(encoding="utf-8"))["words"]
+        cuts = scene_cuts(settings.scene_words, words)
+    except (ValueError, KeyError, TypeError) as error:
+        raise FatalJobError(f"scene timing: {error}", code="scene_timing_mismatch") from None
+    ctx.log("scenes start at " + ", ".join(f"{cut:.2f}s" for cut in cuts))
+    return timed_scene_frames(cuts, total, settings.fps), cuts
+
+
+def _mix_music(
+    ctx: JobContext,
+    ffmpeg: str,
+    narration: Path,
+    music: Path,
+    total: float,
+    settings: RenderSettings,
+) -> tuple[Path, dict[str, object]]:
+    """Lay the music under the narration, ``music_volume`` dB below the voice."""
+    voice = _measure(ctx, ffmpeg, narration, settings.loudness, "narration loudness")
+    bed = _measure(ctx, ffmpeg, music, settings.loudness, "music loudness")
+    if voice is None or bed is None:
+        raise FatalJobError(
+            "the narration or the music is silent or cannot be measured", code="invalid_music"
+        )
+    gain = voice.input_i + settings.music_volume - bed.input_i
+    (ctx.workdir / "mix.txt").write_text(
+        music_filtergraph(total, gain, settings.music_ducking), encoding="utf-8"
+    )
+    info = ffmpeg_info(ffmpeg)
+    script = ["-/filter_complex"] if info.reads_options_from_files else ["-filter_complex_script"]
+    output = ctx.workdir / "mix.wav"
+    args = [ffmpeg, "-hide_banner", "-nostats", "-loglevel", "error", "-y",
+            "-i", str(narration), "-stream_loop", "-1", "-i", str(music),
+            *script, "mix.txt", "-map", "[mix]", "-t", f"{total:.3f}",
+            "-c:a", "pcm_s16le", output.name]  # fmt: skip
+    run_tool(ctx, args, cwd=ctx.workdir, label="music")
+    ctx.log(
+        f"music: {bed.input_i} LUFS, gain {gain:+.1f} dB "
+        f"({settings.music_volume:+.0f} dB under the voice), ducking {settings.music_ducking}"
+    )
+    return output, {
+        "loudness_lufs": bed.input_i,
+        "gain_db": round(gain, 2),
+        "relative_db": settings.music_volume,
+        "ducking": settings.music_ducking,
+    }
+
+
 def vertical_short(ctx: JobContext) -> list[ProducedFile]:
     settings = RenderSettings.from_params(ctx.params)
     tools = ctx.tools
@@ -101,6 +182,8 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
     images = ctx.inputs.get("images", [])
     narration = (ctx.inputs.get("narration") or [None])[0]
     captions = (ctx.inputs.get("captions") or [None])[0]
+    timings = (ctx.inputs.get("timings") or [None])[0]
+    music = (ctx.inputs.get("music") or [None])[0]
     if not images or narration is None:
         raise FatalJobError(
             "a render needs at least one image and the narration", code="missing_inputs"
@@ -119,7 +202,19 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
             f"padding that exceeds the {settings.max_duration:.0f}s limit",
             code="too_long",
         )
-    sound, _ = _level(ctx, tools.ffmpeg, narration, settings.loudness)
+    music_report: dict[str, object] | None = None
+    if music is not None:
+        lacking = [f for f in MUSIC_FILTERS if f not in info.filters]
+        if lacking:
+            raise FatalJobError(
+                f"this FFmpeg build lacks {', '.join(lacking)} (needed for music)",
+                code="tool_missing",
+            )
+        ctx.progress(0.03, "mixing the music")
+        mixed, music_report = _mix_music(ctx, tools.ffmpeg, narration, music, total, settings)
+        sound, _ = _level(ctx, tools.ffmpeg, mixed, settings.loudness)
+    else:
+        sound, _ = _level(ctx, tools.ffmpeg, narration, settings.loudness)
 
     # 2. Captions, font and the filter graph.
     cues = parse_srt(captions.read_text(encoding="utf-8-sig")) if captions else []
@@ -127,7 +222,7 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
     for index, line in enumerate(lines):
         (ctx.workdir / f"cap_{index:03d}.txt").write_text(line.text, encoding="utf-8")
     shutil.copyfile(tools.caption_font, ctx.workdir / "font.ttf")
-    frames = scene_frames(total, settings.fps, len(images))
+    frames, cuts = _scene_plan(ctx, settings, images, timings, total)
     graph = build_filtergraph(frames, lines, settings, len(images), total)
     (ctx.workdir / "filter.txt").write_text(graph, encoding="utf-8")
     ctx.log(f"render: {len(images)} image(s), {len(cues)} caption(s), {total:.1f}s")
@@ -184,6 +279,13 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
         "captions": len(cues),
         "narration_seconds": round(narration_seconds, 3),
     }
+    report["scenes"] = [
+        {"image": index + 1, "starts_at": round(cut, 3), "seconds": round(n / settings.fps, 3)}
+        for index, (cut, n) in enumerate(zip(cuts, frames, strict=True))
+    ]
+    report["scene_timing"] = "narration" if settings.scene_words else "equal"
+    if music_report is not None:
+        report["music"] = music_report
     report_path = ctx.workdir / "report.json"
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     failed = [c for c in report["checks"] if not c["passed"]]

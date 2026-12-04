@@ -1,9 +1,21 @@
 /** One typed function per API endpoint the dashboard uses. */
 
-import { query, request } from "./client";
+import { query, request, upload } from "./client";
 import type * as T from "./types.gen";
 
 type Signal = { signal?: AbortSignal };
+
+/** What the operator records about a music track when adding it to the library. */
+export interface LibraryMeta {
+  title: string;
+  licence: string;
+  commercial_use: T.CommercialUse;
+  source_url: string;
+  attribution: string;
+  author: string;
+  verified_on: string | null;
+  notes: string;
+}
 
 export const api = {
   me: () => request<T.SessionOut>("GET", "/auth/me", undefined, { notifySignedOut: false }),
@@ -68,6 +80,44 @@ export const api = {
       } = {},
       o: Signal = {},
     ) => request<T.AssetOut[]>("GET", `/assets${query(params)}`, undefined, o),
+  },
+
+  requests: {
+    list: (params: { status?: T.RequestStatus } = {}, o: Signal = {}) =>
+      request<T.RequestOut[]>("GET", `/requests${query(params)}`, undefined, o),
+    create: (body: T.RequestCreate) => request<T.RequestOut>("POST", "/requests", body),
+    decide: (id: string, body: T.RequestDecision) =>
+      request<T.RequestOut>("POST", `/requests/${id}/decision`, body),
+    start: (id: string) => request<T.ProjectOut>("POST", `/requests/${id}/start`),
+  },
+
+  pipeline: {
+    produce: (storyboardId: string, body: T.ProduceRequest) =>
+      request<T.ProductionOut>("POST", `/storyboards/${storyboardId}/produce`, body),
+    render: (productionId: string, body: T.RenderRequest = {}) =>
+      request<T.ProductionOut>("POST", `/productions/${productionId}/render`, body),
+  },
+
+  editorial: {
+    get: (assetId: string, o: Signal = {}) =>
+      request<T.EditorialOut>("GET", `/assets/${assetId}/editorial`, undefined, o),
+    update: (assetId: string, body: T.EditorialUpdate) =>
+      request<T.EditorialOut>("PUT", `/assets/${assetId}/editorial`, body),
+  },
+
+  library: {
+    list: (params: { status?: T.LibraryStatus } = {}, o: Signal = {}) =>
+      request<T.LibraryItemOut[]>("GET", `/library${query(params)}`, undefined, o),
+    add: (file: File, mediaType: string, meta: LibraryMeta) =>
+      upload<T.LibraryItemOut>(
+        `/library/files/${encodeURIComponent(file.name)}${query({ meta: JSON.stringify(meta) })}`,
+        file,
+        mediaType,
+      ),
+    update: (id: string, body: T.LibraryItemUpdate) =>
+      request<T.LibraryItemOut>("PATCH", `/library/${id}`, body),
+    useInProject: (projectId: string, libraryItemId: string) =>
+      request<T.AssetOut>("POST", `/projects/${projectId}/music`, { library_item_id: libraryItemId }),
   },
 
   providers: {

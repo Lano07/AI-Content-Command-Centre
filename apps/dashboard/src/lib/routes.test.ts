@@ -9,6 +9,8 @@ describe("parseRoute", () => {
     expect(parseRoute("/jobs/")).toEqual({ page: "jobs" });
     expect(parseRoute("/audit//")).toEqual({ page: "audit" });
     expect(parseRoute("/videos")).toEqual({ page: "videos" });
+    expect(parseRoute("/studio")).toEqual({ page: "studio" });
+    expect(parseRoute("/library/")).toEqual({ page: "library" });
   });
 
   it("reads job and project IDs", () => {

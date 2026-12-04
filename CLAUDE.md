@@ -45,7 +45,9 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
 | `tools/kokoro/` | Isolated environment for Kokoro narration (pinned by its own `uv.lock`; never import it from `accc`) |
 | `tools/kaggle/` | Isolated Kaggle CLI for image jobs on Kaggle's free GPUs (`accc_worker/remote/` holds the script run there) |
 | `workflows/<engine>/<name>.vN.json` | Versioned workflow definitions; immutable once registered |
-| `channels/`, `creative-library/` | Channel profile templates; creative library metadata |
+| `channels/`, `creative-library/` | Channel profile templates (`channels/entertainment/`); how the music library works |
+| `.claude/skills/`, `.claude/agents/` | `command-centre` and `production-manager` skills; `scriptwriter`, `storyboard-artist`, `quality-reviewer` subagents |
+| `drafts/` | Git-ignored: JSON drafts the agent writes before submitting them (`--file`) |
 | `tests/e2e/` | End-to-end test: real server, CLI and worker processes |
 
 ## Working as the agent (through the CLI)
@@ -70,6 +72,24 @@ uv run accc jobs show <job-id>
 uv run accc jobs wait <job-id>                       # until it finishes or is blocked
 uv run accc approvals list --status pending          # read-only
 ```
+
+Milestone 4, a whole Short from an AI Studio request (follow the `production-manager` skill):
+
+```bash
+uv run accc requests list --status open              # also: show, pitch, start
+uv run accc requests start <request-id>              # creates the project
+uv run accc sources add --project <id> --url ... --title ... --excerpt "..."
+uv run accc scripts create --project <id> --file drafts/<id>/script-v1.json
+uv run accc scripts wait <script-id>                 # until the operator decides (gives up after 9 min)
+uv run accc storyboards create --project <id> --file drafts/<id>/storyboard-v1.json
+uv run accc storyboards produce <storyboard-id> [--music <asset-id>]
+uv run accc productions wait <production-id> --until ready   # then: render, wait --until video
+uv run accc reviews report <video-asset-id> --file drafts/<id>/review/report.json
+uv run accc library list                             # music with licences; `library use <id> --project <id>`
+```
+
+A storyboard's scenes must be the approved script's exact words. The editorial checklist and every approval are the
+operator's; the agent only reports.
 
 New jobs wait for approval: tell the operator to open http://127.0.0.1:8000/approvals.
 If a job is `blocked_by_policy`, report the reasons; never work around them (for

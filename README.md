@@ -4,10 +4,11 @@ A local control plane for making video content with AI, run by one person on a W
 Agents (Claude Code) and workers **request** work; you **approve** it in a dashboard. Only free tools and free
 tiers are used, and a policy in the code refuses anything paid.
 
-**Status: Milestone 3.** Real AI scene images, real narration and real vertical videos, all free: SDXL makes the
-scene images on Kaggle's free GPUs (in private notebook runs your computer sends and collects), Kokoro turns a script
-into natural speech with timed captions on your CPU, and FFmpeg renders everything into a checked 1080×1920 Short.
-Every step waits for your approval and is recorded. See the [implementation plan](docs/implementation-plan.md).
+**Status: Milestone 4.** A whole entertainment Short from one request: you write what you want in the AI Studio,
+Claude Code researches it, writes the script and the storyboard, and produces it; SDXL makes the scene images on
+Kaggle's free GPUs, Kokoro narrates on your CPU, and FFmpeg renders a checked 1080×1920 Short with music and with each
+picture on its own words. You approve every script, storyboard, job and video, after an editorial checklist. Every
+step is recorded. See the [implementation plan](docs/implementation-plan.md).
 
 ## What you need
 
@@ -125,7 +126,29 @@ so put several scenes in one job.
 4. **Switch on the local CPU worker** once: in the dashboard, **Providers** → "Local CPU worker" → **Switch on**.
    Only you can do this.
 
-## Make your first Short
+## Make a Short with Claude Code (Milestone 4)
+
+1. **Channels**: create a channel. Optionally give it a **profile** (tone, target length, voice, image source and
+   style): start from [`channels/entertainment/profile.example.json`](channels/entertainment/profile.example.json).
+2. **Library** (optional): add a music track with its licence record (where it came from, whether commercial use is
+   allowed, the credit line, the date you checked).
+3. **Studio**: write what you want, for example "Why foxes dive head first into snow", with a short brief.
+4. In Claude Code, in this folder, say: **"work on the open studio requests"**. It starts the project, researches the
+   topic, records its sources and writes the script.
+5. **Approvals**: read the script (every stated fact shows its source; repetition and length checks are listed).
+   Approve it, or reject it with a note; Claude Code writes a new version. The storyboard (the script split into
+   scenes, each with a picture description) comes next, the same way.
+6. Claude Code produces it: approve the narration and image jobs, then review the narration and the pictures.
+7. Claude Code renders it: approve the render.
+8. **Approvals**: the finished video, with its **editorial checklist** and the quality reviewer's report. Tick the
+   five things only you can confirm, decide whether it needs YouTube's "altered or synthetic content" label, and
+   approve. The project and the request are done.
+
+On a project's page you see the whole pipeline (request, script, storyboard, production) and can also produce and
+render yourself. Not connected to Kaggle yet? Set `"image_source": "placeholder"` in the channel profile, or choose
+placeholders on the project page, to try everything with stand-in pictures.
+
+## Make a Short by hand
 
 1. **Channels**: create a channel, for example "Test channel". **Projects**: create a project in it.
 2. In the project, request **"Narration with Kokoro"**: paste a short script (two or three sentences) and pick a
@@ -167,6 +190,15 @@ Open Claude Code in this folder and sign in with your claude.ai subscription. It
 job, and you approve it in the dashboard. The guard rails and their limits are described in
 [`docs/security.md`](docs/security.md).
 
+For a whole Short it follows the **production manager** skill and hands the writing to three subagents: the
+**scriptwriter** (research, sources, script), the **storyboard artist** (scenes and picture descriptions) and the
+**quality reviewer** (looks at frames of the video, checks the facts, writes a report). None of them can approve
+anything or tick your checklist. They keep their drafts in the `drafts/` folder, which Git ignores.
+
+While the skill runs, its `uv run accc ...` commands are allowed without asking. Outside it, Claude Code asks before
+each new kind of command; to stop that, you can add rules such as `"Bash(uv run accc scripts *)"` to the `allow` list
+in your own `.claude/settings.local.json` (your choice: these commands use the agent token, which cannot approve).
+
 ## Commands
 
 | Command | What it does |
@@ -181,6 +213,8 @@ job, and you approve it in the dashboard. The guard rails and their limits are d
 | `uv run accc status` | Job counts, pending approvals and workers (needs the server). |
 | `uv run accc db current` / `upgrade` / `backup` | Database version, upgrade and backup. |
 | `uv run accc registry check` | Checks `config/` and `workflows/` without starting the server. |
+| `uv run accc requests` · `sources` · `scripts` · `storyboards` · `productions` · `reviews` · `library` | The pipeline commands Claude Code uses as the agent (long texts come from JSON files; none can approve). |
+| `uv run accc assets download <id> --to <folder>` | Saves a file (for example a video to review) and checks its SHA-256. |
 | `uv run accc --help` | Everything else, including the agent commands (`projects`, `jobs`, `approvals`…). |
 
 ## Development

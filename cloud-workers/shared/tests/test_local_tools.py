@@ -323,3 +323,76 @@ def test_a_real_kokoro_narration(make_manifest, tmp_path) -> None:  # type: igno
         "The snow is fresh, and the world is quiet.",
     ]
     shutil.rmtree(tmp_path / "voice" / "speech")
+
+
+def tone_wav(path: Path, seconds: float = 2.0, rate: int = 44100) -> Path:
+    """A quiet stereo test tone, standing in for a music track."""
+    import math
+    import struct
+    import wave
+
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(2)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        frames = bytearray()
+        for n in range(int(seconds * rate)):
+            value = int(6000 * math.sin(2 * math.pi * 220 * n / rate))
+            frames += struct.pack("<hh", value, value)
+        out.writeframes(bytes(frames))
+    return path
+
+
+def timings_from_captions(captions: Path, out: Path) -> Path:
+    """Word timings like the Kokoro handler writes, spread evenly over each caption."""
+    words = []
+    for cue in parse_srt(captions.read_text(encoding="utf-8")):
+        parts = cue.text.split()
+        step = (cue.end - cue.start) / len(parts)
+        for i, word in enumerate(parts):
+            words.append(
+                {"text": word, "start": cue.start + i * step, "end": cue.start + (i + 1) * step}
+            )
+    out.write_text(json.dumps({"words": words}), encoding="utf-8")
+    return out
+
+
+@pytest.mark.skipif(
+    not HAS_FFMPEG, reason="FFmpeg with drawtext, zoompan, loudnorm and libx264 is not installed"
+)
+def test_a_version_2_render_times_scenes_and_mixes_music(make_manifest, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    media = mock_scene(make_manifest, tmp_path)
+    timings = timings_from_captions(media["captions"][0], tmp_path / "timings.json")
+    words = json.loads(timings.read_text(encoding="utf-8"))["words"]
+    ctx = context(
+        make_manifest,
+        tmp_path / "render",
+        ToolConfig.from_environment(),
+        key="editing.vertical-short",
+        engine="ffmpeg",
+        parameters={"quality": "draft", "scene_words": [3, len(words) - 3]},
+        max_output_bytes=100 * 1024 * 1024,
+    )
+    ctx.inputs = {**media, "timings": [timings], "music": [tone_wav(tmp_path / "music.wav")]}
+    files = vertical_short(ctx)
+    report = json.loads(files[1].path.read_text(encoding="utf-8"))
+    assert report["passed"], report
+    assert report["scene_timing"] == "narration"
+    second = report["scenes"][1]["starts_at"]
+    assert words[2]["end"] <= second <= words[3]["start"]
+    assert report["music"]["relative_db"] == -18 and report["music"]["ducking"] is True
+    assert {c["name"] for c in report["checks"]} >= {"loudness", "duration"}
+
+    # A mismatch between the scenes and the narration fails clearly.
+    bad = context(
+        make_manifest,
+        tmp_path / "bad",
+        ToolConfig.from_environment(),
+        key="editing.vertical-short",
+        engine="ffmpeg",
+        parameters={"scene_words": [1, 1]},
+    )
+    bad.inputs = {**media, "timings": [timings]}
+    with pytest.raises(Exception, match="scene timing") as info:
+        vertical_short(bad)
+    assert getattr(info.value, "code", "") == "scene_timing_mismatch"

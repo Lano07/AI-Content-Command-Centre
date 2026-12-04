@@ -15,15 +15,24 @@ from accc import timeutil
 from accc.database.models import Approval, Asset, Job, Provider
 from accc.domain.actors import Actor
 from accc.domain.approvals import can_decide
-from accc.domain.enums import ApprovalAction, ApprovalStatus, AssetStatus, JobStatus
+from accc.domain.enums import (
+    ApprovalAction,
+    ApprovalStatus,
+    AssetStatus,
+    JobStatus,
+    ProjectStatus,
+)
 from accc.schemas.core import ApprovalDecision
-from accc.services import audit
+from accc.services import audit, editorial, studio
 from accc.services.approvals import get_approval
 from accc.services.errors import Conflict, Forbidden, PolicyDenied
 from accc.services.jobs import block_by_policy, transition
 from accc.services.policy import enable_check, job_decision
+from accc.services.productions import production_for_job
 from accc.services.providers_ops import requeue_waiting_jobs
 from accc.services.runtime import Runtime
+from accc.services.scripts import decide_script
+from accc.services.storyboards import decide_storyboard
 
 Handler = Callable[[Session, Runtime, Actor, Approval, bool], None]
 
@@ -63,12 +72,25 @@ def _accept_result(
         raise Conflict("results can only be reviewed for completed jobs")
     now = timeutil.utcnow()
     new_status = AssetStatus.APPROVED if approved else AssetStatus.REJECTED
-    assets = session.scalars(
-        select(Asset).where(Asset.job_id == job.id, Asset.status == AssetStatus.PENDING_REVIEW)
+    assets = list(
+        session.scalars(
+            select(Asset).where(Asset.job_id == job.id, Asset.status == AssetStatus.PENDING_REVIEW)
+        )
     )
+    videos = [asset for asset in assets if asset.kind == "video"]
+    if approved:
+        # A finished video needs its editorial checklist first (ADR-028).
+        for video in videos:
+            editorial.require_complete(session, video)
     for asset in assets:
         asset.status = new_status
         asset.decided_at = now
+    if videos and production_for_job(session, job.id) is not None:
+        if approved:
+            job.project.status = ProjectStatus.APPROVED
+            studio.finish_for_project(session, actor, job.project_id)
+        else:
+            job.project.status = ProjectStatus.CHANGES_REQUESTED
 
 
 def _enable_trial_provider(
@@ -101,6 +123,8 @@ HANDLERS: dict[str, Handler] = {
     ApprovalAction.RUN_GENERATION: _run_generation,
     ApprovalAction.ACCEPT_RESULT: _accept_result,
     ApprovalAction.ENABLE_TRIAL_PROVIDER: _enable_trial_provider,
+    ApprovalAction.APPROVE_SCRIPT: decide_script,
+    ApprovalAction.APPROVE_STORYBOARD: decide_storyboard,
 }
 
 

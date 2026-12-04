@@ -19,6 +19,9 @@ Licences
 - Input files (from earlier jobs) carry the licence of the model that made them, so
   the same rules apply to them: a non-commercial image cannot reach a monetised
   channel by being rendered into a video.
+- Creative library files (music) carry the licence recorded when they were added, and
+  the same rules apply: unknown is refused everywhere, non-commercial and conditional
+  are refused on monetised channels, and monetised channels need a check date.
 
 Pure functions only: callers pass plain facts, so every rule is unit-tested.
 """
@@ -68,6 +71,16 @@ class ProviderFacts:
 @dataclass(frozen=True)
 class ModelFacts:
     id: str
+    commercial_use: str
+    verified_on: date | None
+
+
+@dataclass(frozen=True)
+class LibraryFacts:
+    """The licence of a creative library file (music), as recorded by the operator."""
+
+    id: str
+    title: str
     commercial_use: str
     verified_on: date | None
 
@@ -229,6 +242,53 @@ def _as_input(reason: PolicyReason) -> PolicyReason:
     return PolicyReason(f"input_{reason.code}", f"an input file was made with {reason.message}")
 
 
+def check_library_licence(item: LibraryFacts, channel: ChannelFacts) -> PolicyDecision:
+    """May this library file (music) be used in a video for this channel?"""
+    name = f"library item '{item.title}' ({item.id})"
+    if item.commercial_use == CommercialUse.ALLOWED:
+        if channel.monetised and item.verified_on is None:
+            return PolicyDecision(
+                reasons=(
+                    PolicyReason(
+                        "library_licence_unverified",
+                        f"{name} has no licence check date; monetised channels need one",
+                    ),
+                )
+            )
+        return PolicyDecision()
+    if item.commercial_use in (CommercialUse.NON_COMMERCIAL, CommercialUse.CONDITIONAL):
+        label = (
+            "non-commercial"
+            if item.commercial_use == CommercialUse.NON_COMMERCIAL
+            else ("conditional")
+        )
+        if channel.monetised:
+            return PolicyDecision(
+                reasons=(
+                    PolicyReason(
+                        "library_licence_refused",
+                        f"{name} has a {label} licence and channel '{channel.id}' is monetised",
+                    ),
+                )
+            )
+        return PolicyDecision(
+            warnings=(
+                PolicyReason(
+                    "library_licence_limited",
+                    f"{name} has a {label} licence: never use it on a monetised channel",
+                ),
+            )
+        )
+    return PolicyDecision(
+        reasons=(
+            PolicyReason(
+                "library_licence_unknown",
+                f"{name} has no reviewed licence; record whether commercial use is allowed",
+            ),
+        )
+    )
+
+
 def evaluate_job(
     provider: ProviderFacts,
     model: ModelFacts | None,
@@ -237,10 +297,14 @@ def evaluate_job(
     today: date,
     max_age_days: int,
     input_models: Sequence[ModelFacts] = (),
+    input_library: Sequence[LibraryFacts] = (),
 ) -> PolicyDecision:
     """The full check run when a job is created, approved and claimed."""
-    return (
+    decision = (
         check_provider(provider, today, max_age_days)
         .merge(check_model_licence(model, channel))
         .merge(check_input_licences(input_models, channel))
     )
+    for item in input_library:
+        decision = decision.merge(check_library_licence(item, channel))
+    return decision

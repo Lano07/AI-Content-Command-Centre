@@ -437,3 +437,232 @@ def test_scene_images_come_back_from_kaggle(
     pushed = json.loads((state / "state.json").read_text(encoding="utf-8"))
     assert pushed["metadata"]["is_private"] == "true"  # the notebook on Kaggle is private
     assert pushed["job"]["prompts"][0].startswith("a red fox at the treeline, ")
+
+
+# -- Milestone 4: the production pipeline through the agent's CLI --------------------------
+
+KOKORO_MODELS = os.environ.get("ACCC_TEST_KOKORO_MODELS")
+HAS_KOKORO = bool(KOKORO_MODELS) and (REPO / "tools" / "kokoro" / ".venv").is_dir()
+
+PIPELINE_SCENES = [
+    {
+        "narration": "A red fox stops in a silent field and tilts its head.",
+        "visual": "a red fox listening in a snowy field at dawn",
+    },
+    {
+        "narration": "Then it leaps high and dives nose first into the snow.",
+        "visual": "a red fox mid-leap above deep snow",
+    },
+]
+
+
+def draft_through_the_cli(centre: CommandCentre, folder: Path, title: str) -> dict[str, Any]:
+    """Operator request -> agent project, source, script -> approval -> storyboard -> approval."""
+    channel = centre.post("/api/channels", {"name": f"{title} channel", "kind": "entertainment"})
+    request = centre.post(
+        "/api/requests", {"channel_id": channel["id"], "title": title, "brief": "Mousing."}
+    )
+    assert request["id"] in [
+        r["id"] for r in centre.cli_json("requests", "list", "--status", "open")
+    ]
+    project = centre.cli_json("requests", "start", request["id"])
+    source = centre.cli_json(
+        "sources", "add", "--project", project["id"],
+        "--url", "https://example.org/fox", "--title", "How foxes hunt",
+    )  # fmt: skip
+    script_file = folder / "script.json"
+    script_file.write_text(
+        json.dumps(
+            {
+                "title": title,
+                "body": " ".join(s["narration"] for s in PIPELINE_SCENES),
+                "claims": [
+                    {"text": "Foxes dive into snow to catch mice", "source_ids": [source["id"]]}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    script = centre.cli_json(
+        "scripts", "create", "--project", project["id"], "--file", str(script_file)
+    )
+    assert script["status"] == "pending_approval", script
+    centre.approve(script["approval_id"])
+    waited = centre.cli("scripts", "wait", script["id"], "--timeout", "20")
+    assert waited.returncode == 0 and "approved" in waited.stdout, waited.stdout + waited.stderr
+
+    board_file = folder / "storyboard.json"
+    board_file.write_text(
+        json.dumps({"script_id": script["id"], "style": "watercolour", "scenes": PIPELINE_SCENES}),
+        encoding="utf-8",
+    )
+    board = centre.cli_json(
+        "storyboards", "create", "--project", project["id"], "--file", str(board_file)
+    )
+    centre.approve(board["approval_id"])
+    assert centre.cli("storyboards", "wait", board["id"], "--timeout", "20").returncode == 0
+    switched = centre.operator.patch(
+        "/api/providers/local-cpu", json={"enabled": True}, headers={"X-ACCC-CSRF": centre.csrf}
+    )
+    assert switched.status_code == 200, switched.text
+    return {"channel": channel, "request": request, "project": project, "storyboard": board}
+
+
+def approve_everything_pending(centre: CommandCentre) -> int:
+    pending = centre.operator.get("/api/approvals", params={"status": "pending"}).json()
+    for approval in pending:
+        centre.approve(approval["id"])
+    return len(pending)
+
+
+def test_the_agent_drafts_and_produces_through_the_cli(
+    centre: CommandCentre, tmp_path: Path
+) -> None:
+    made = draft_through_the_cli(centre, tmp_path, "Snow fox drafts")
+    production = centre.cli_json(
+        "storyboards", "produce", made["storyboard"]["id"], "--images", "placeholder"
+    )
+    assert production["stage"] == "awaiting_approval", production
+    assert len(production["image_job_ids"]) == len(PIPELINE_SCENES)
+    shown = centre.cli("productions", "show", production["id"])
+    assert "awaiting_approval" in shown.stdout and production["narration_job_id"] in shown.stdout
+    # Nothing is decided yet, so waiting gives up (and says why) instead of hanging.
+    waited = centre.cli(
+        "productions", "wait", production["id"], "--timeout", "1", "--interval", "0.5"
+    )
+    assert waited.returncode != 0 and "timed out" in (waited.stdout + waited.stderr)
+    # The agent cannot approve its own work.
+    agent_token = read_env_file(centre.home / ".env")["ACCC_AGENT_TOKEN"]
+    pending = centre.operator.get("/api/approvals", params={"status": "pending"}).json()
+    refused = httpx2.post(
+        f"{centre.url}/api/approvals/{pending[0]['id']}/decision",
+        json={"decision": "approve"},
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+    assert refused.status_code == 403
+    for approval in pending:  # leave the queue clean for the next test
+        centre.post(f"/api/approvals/{approval['id']}/decision", {"decision": "reject"})
+
+
+def tone_wav(seconds: float = 4.0, rate: int = 44100) -> bytes:
+    import io
+    import math
+    import struct
+    import wave
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(2)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(
+            b"".join(
+                struct.pack("<hh", v, v)
+                for v in (
+                    int(8000 * math.sin(2 * math.pi * 220 * n / rate))
+                    for n in range(int(seconds * rate))
+                )
+            )
+        )
+    return buffer.getvalue()
+
+
+@pytest.mark.skipif(
+    not HAS_KOKORO,
+    reason="set ACCC_TEST_KOKORO_MODELS and run `uv run accc tools install` for the full pipeline",
+)
+def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: Path) -> None:
+    made = draft_through_the_cli(centre, tmp_path, "Snow fox full")
+    project = made["project"]
+
+    # The operator adds a track to the library; the agent picks it for the video.
+    meta = json.dumps(
+        {
+            "title": "Test chord",
+            "licence": "CC0 1.0",
+            "commercial_use": "allowed",
+            "source_url": "https://example.org/chord",
+            "verified_on": "2026-12-01",
+        }
+    )
+    content = tone_wav()
+    added = centre.operator.put(
+        "/api/library/files/chord.wav",
+        params={"meta": meta},
+        content=content,
+        headers={
+            "X-ACCC-CSRF": centre.csrf,
+            "Content-Type": "audio/wav",
+            "X-ACCC-SHA256": hashlib.sha256(content).hexdigest(),
+        },
+    )
+    assert added.status_code == 201, added.text
+    music = centre.cli_json("library", "use", added.json()["id"], "--project", project["id"])
+    production = centre.cli_json(
+        "storyboards", "produce", made["storyboard"]["id"],
+        "--images", "placeholder", "--music", music["id"],
+    )  # fmt: skip
+
+    tools_env = {
+        **centre.env,
+        "ACCC_TOOLS_DIR": str(REPO / "tools"),
+        "ACCC_MODELS_DIR": str(KOKORO_MODELS),
+    }
+
+    def run_worker() -> None:
+        result = subprocess.run(
+            [sys.executable, "-m", "accc", "worker", "--exit-when-idle", "--poll-interval", "0.5"],
+            env=tools_env,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    assert approve_everything_pending(centre) == 1 + len(PIPELINE_SCENES)
+    run_worker()  # real Kokoro narration and placeholder images
+    assert approve_everything_pending(centre) == 1 + len(PIPELINE_SCENES)  # review results
+    ready = centre.cli(
+        "productions", "wait", production["id"], "--until", "ready", "--timeout", "30"
+    )
+    assert ready.returncode == 0, ready.stdout + ready.stderr
+
+    rendered = centre.cli_json("productions", "render", production["id"])
+    assert rendered["stage"] == "render_approval", rendered
+    assert approve_everything_pending(centre) == 1
+    run_worker()  # real FFmpeg render with scene timing and the music bed
+    video_ready = centre.cli(
+        "productions", "wait", production["id"], "--until", "video", "--timeout", "60"
+    )
+    assert video_ready.returncode == 0, video_ready.stdout + video_ready.stderr
+
+    finished = centre.job(rendered["render_job_id"])
+    by_role = {a["role"]: a for a in finished["assets"]}
+    report = centre.operator.get(by_role["report"]["content_url"]).json()
+    assert report["passed"] and report["scene_timing"] == "narration", report
+    assert report["music"]["relative_db"] == -18 and len(report["scenes"]) == len(PIPELINE_SCENES)
+    saved = centre.cli_json("assets", "download", by_role["video"]["id"], "--to", str(tmp_path))
+    assert Path(saved["path"]).read_bytes()[4:8] == b"ftyp"
+
+    # The quality reviewer reports through the CLI; the operator completes the checklist.
+    report_file = tmp_path / "review.json"
+    report_file.write_text(
+        json.dumps({"summary": "Fine.", "recommendation": "approve", "findings": []}),
+        encoding="utf-8",
+    )
+    video_id = by_role["video"]["id"]
+    checklist = centre.cli_json("reviews", "report", video_id, "--file", str(report_file))
+    assert not checklist["complete"]
+    keys = [i["key"] for i in checklist["items"] if i["kind"] == "manual"]
+    updated = centre.operator.put(
+        f"/api/assets/{video_id}/editorial",
+        json={"answers": dict.fromkeys(keys, True), "synthetic_media": False},
+        headers={"X-ACCC-CSRF": centre.csrf},
+    )
+    assert updated.json()["complete"], updated.text
+    assert approve_everything_pending(centre) == 1  # the video itself
+    done = centre.cli_json("productions", "show", production["id"])
+    assert done["stage"] == "done", done
+    final = centre.cli_json("projects", "show", project["id"])
+    assert final["status"] == "approved" and final["requests"][0]["status"] == "done"
