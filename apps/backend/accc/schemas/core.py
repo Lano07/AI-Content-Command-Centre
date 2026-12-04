@@ -19,6 +19,13 @@ from accc.domain.enums import (
     ProjectStatus,
 )
 from accc.schemas.common import Out, Schema, limit_json_size
+from accc.schemas.pipeline import (
+    ProductionOut,
+    RequestOut,
+    ScriptOut,
+    SourceOut,
+    StoryboardOut,
+)
 
 SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 LANGUAGE_PATTERN = r"^[a-z]{2,3}(?:-[A-Z]{2})?$"
@@ -254,6 +261,12 @@ class ProjectDetailOut(ProjectOut):
     jobs: list[JobOut]
     assets: list[AssetOut]
     approvals: list[ApprovalOut]
+    # The production pipeline (Milestone 4); versions newest first.
+    requests: list[RequestOut]
+    sources: list[SourceOut]
+    scripts: list[ScriptOut]
+    storyboards: list[StoryboardOut]
+    productions: list[ProductionOut]
 
 
 # -- audit ------------------------------------------------------------------------------

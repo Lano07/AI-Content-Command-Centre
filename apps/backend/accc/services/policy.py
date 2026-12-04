@@ -6,10 +6,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from accc import timeutil
-from accc.database.models import Asset, Channel, Job, ModelRecord, Provider
+from accc.database.models import Asset, Channel, Job, LibraryItem, ModelRecord, Provider
 from accc.domain.policy import (
     ChannelFacts,
     EnableCheck,
+    LibraryFacts,
     ModelFacts,
     PolicyDecision,
     ProviderFacts,
@@ -63,6 +64,28 @@ def input_model_facts(session: Session, job: Job) -> list[ModelFacts]:
     return facts
 
 
+def library_facts(item: LibraryItem) -> LibraryFacts:
+    return LibraryFacts(item.id, item.title, item.commercial_use, item.verified_on)
+
+
+def input_library_facts(session: Session, job: Job) -> list[LibraryFacts]:
+    """The licences of the creative library files among the job's inputs (music)."""
+    asset_ids = [item["asset_id"] for item in job.inputs or []]
+    if not asset_ids:
+        return []
+    facts = []
+    for asset in session.scalars(select(Asset).where(Asset.id.in_(asset_ids))):
+        item_id = (asset.meta or {}).get("library_item_id")
+        if not item_id:
+            continue
+        item = session.get(LibraryItem, item_id)
+        if item is not None:
+            facts.append(library_facts(item))
+        else:
+            facts.append(LibraryFacts(str(item_id), asset.filename, "unknown", None))
+    return facts
+
+
 def job_decision(runtime: Runtime, job: Job) -> PolicyDecision:
     session = Session.object_session(job)
     return evaluate_job(
@@ -72,6 +95,7 @@ def job_decision(runtime: Runtime, job: Job) -> PolicyDecision:
         today=timeutil.utcnow().date(),
         max_age_days=runtime.settings.provider_verification_max_age_days,
         input_models=input_model_facts(session, job) if session is not None else [],
+        input_library=input_library_facts(session, job) if session is not None else [],
     )
 
 

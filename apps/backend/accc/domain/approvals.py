@@ -2,7 +2,8 @@
 
 Locked actions always need the operator's approval and cannot be switched off
 in configuration. ``run_generation`` (approving a generation job before it
-runs) is on by default and is the only configurable one.
+runs), ``approve_script`` and ``approve_storyboard`` are on by default and can be
+switched off.
 """
 
 from __future__ import annotations
@@ -25,7 +26,13 @@ LOCKED_ACTIONS: frozenset[ApprovalAction] = frozenset(
     }
 )
 
-CONFIGURABLE_DEFAULTS: Mapping[ApprovalAction, bool] = {ApprovalAction.RUN_GENERATION: True}
+CONFIGURABLE_DEFAULTS: Mapping[ApprovalAction, bool] = {
+    ApprovalAction.RUN_GENERATION: True,
+    # Scripts and storyboards are drafts: reviewing them is on by default, but it guards
+    # quality, not spending (every generation job they lead to is approved on its own).
+    ApprovalAction.APPROVE_SCRIPT: True,
+    ApprovalAction.APPROVE_STORYBOARD: True,
+}
 
 #: Only the human operator decides approvals. Agents and workers never do.
 DECIDER_ROLES: frozenset[Role] = frozenset({Role.OPERATOR})

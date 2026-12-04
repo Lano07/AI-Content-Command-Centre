@@ -27,7 +27,7 @@ BASE_HEADERS = [
     (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=()"),
 ]
 
-_UPLOAD_PATH = re.compile(r"^/api/worker/jobs/[^/]+/outputs/[^/]+$")
+_UPLOAD_PATH = re.compile(r"^/api/(worker/jobs/[^/]+/outputs|library/files)/[^/]+$")
 
 
 class SecurityHeadersMiddleware:
@@ -50,7 +50,7 @@ class SecurityHeadersMiddleware:
                 if b"content-security-policy" not in present:
                     policy = (
                         ASSET_CONTENT_SECURITY_POLICY
-                        if path.startswith("/api/assets/")
+                        if path.startswith(("/api/assets/", "/api/library/"))
                         else CONTENT_SECURITY_POLICY
                     )
                     headers.append((b"content-security-policy", policy.encode("ascii")))

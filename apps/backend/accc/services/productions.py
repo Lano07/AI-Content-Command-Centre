@@ -1,0 +1,422 @@
+"""Productions: from an approved storyboard to narration, scene images and a video (ADR-025).
+
+``produce`` creates the narration job and the image job(s) for an approved storyboard.
+``render`` creates the video job once their results are approved, with the images in scene
+order and the timing that starts each image on its first word. Every job still waits for
+the operator's approval and passes the spend and licence policy, like any other job; a
+production only saves typing and mistakes. The agent runs these steps through the CLI;
+the operator can run them from the dashboard too.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from accc.database.models import Asset, Job, Production, Script, Storyboard
+from accc.domain.actors import Actor
+from accc.domain.enums import (
+    AssetStatus,
+    DraftStatus,
+    ImageSource,
+    JobStatus,
+    ProductionStatus,
+)
+from accc.domain.writing import SCENES_PER_IMAGE_JOB, chunks
+from accc.ids import new_id
+from accc.schemas.core import JobCreate, JobInputIn
+from accc.schemas.pipeline import ProduceRequest, ProductionOut, RenderRequest
+from accc.services import audit
+from accc.services.errors import Conflict, Invalid, NotFound
+from accc.services.jobs import create_job
+from accc.services.projects import get_project
+from accc.services.runtime import Runtime
+from accc.services.scripts import current_script, profile_number
+from accc.services.storyboards import current_storyboard, get_storyboard
+
+NARRATION_WORKFLOW = "voice.kokoro-narration"
+IMAGE_WORKFLOWS = {
+    ImageSource.SDXL: "image.sdxl-scenes",
+    ImageSource.PLACEHOLDER: "mock.placeholder-image",
+}
+RENDER_WORKFLOW = "editing.vertical-short"
+#: The renderer refuses videos longer than this (YouTube Shorts last at most 3 minutes).
+LONGEST_VIDEO_SECONDS = 180
+UNFINISHED = {
+    JobStatus.DRAFT,
+    JobStatus.AWAITING_APPROVAL,
+    JobStatus.QUEUED,
+    JobStatus.WAITING_FOR_PROVIDER,
+    JobStatus.CLAIMED,
+    JobStatus.RUNNING,
+    JobStatus.UPLOADING_RESULT,
+}
+
+
+def list_productions(session: Session, project_id: str) -> list[Production]:
+    return list(
+        session.scalars(
+            select(Production)
+            .where(Production.project_id == project_id)
+            .order_by(Production.created_at.desc(), Production.id.desc())
+        )
+    )
+
+
+def get_production(session: Session, production_id: str) -> Production:
+    production = session.get(Production, production_id)
+    if production is None:
+        raise NotFound(f"production '{production_id}' not found")
+    return production
+
+
+# -- produce --------------------------------------------------------------------------------
+
+
+def _check_current(session: Session, storyboard: Storyboard) -> Script:
+    """The storyboard must be approved, current, and made from the current script."""
+    if storyboard.status != DraftStatus.APPROVED:
+        raise Conflict(
+            f"storyboard v{storyboard.version} is {storyboard.status}, not approved",
+            code="storyboard_not_approved",
+        )
+    newest = current_storyboard(session, storyboard.project_id)
+    if newest is None or newest.id != storyboard.id:
+        version = newest.version if newest else "?"
+        raise Conflict(
+            f"storyboard v{storyboard.version} is not the project's current approved storyboard "
+            f"(v{version})",
+            code="stale_storyboard",
+        )
+    script = session.get(Script, storyboard.script_id)
+    current = current_script(session, storyboard.project_id)
+    if script is None or current is None or current.id != script.id:
+        raise Conflict(
+            f"storyboard v{storyboard.version} was made from an older script; write a new "
+            "storyboard from the current approved script",
+            code="stale_storyboard",
+        )
+    return script
+
+
+def _music_asset(session: Session, project_id: str, asset_id: str | None) -> Asset | None:
+    if asset_id is None:
+        return None
+    asset = session.get(Asset, asset_id)
+    if asset is None or asset.project_id != project_id or asset.role != "music":
+        raise Invalid(
+            f"'{asset_id}' is not a music file of this project (add one from the library first)",
+            code="invalid_music",
+        )
+    if asset.status != AssetStatus.APPROVED:
+        raise Invalid(f"music '{asset.filename}' is not approved", code="invalid_music")
+    return asset
+
+
+def _image_source(value: ImageSource | None, profile: dict[str, Any]) -> ImageSource:
+    if value is not None:
+        return value
+    try:
+        return ImageSource(str(profile.get("image_source", ImageSource.SDXL)))
+    except ValueError:
+        raise Invalid(
+            f"the channel profile's image_source '{profile.get('image_source')}' is not one of "
+            f"{', '.join(ImageSource)}",
+            code="invalid_profile",
+        ) from None
+
+
+def produce(
+    session: Session, runtime: Runtime, actor: Actor, storyboard_id: str, data: ProduceRequest
+) -> Production:
+    """Create the narration and image jobs for an approved storyboard."""
+    storyboard = get_storyboard(session, storyboard_id)
+    project = get_project(session, storyboard.project_id)
+    if project.archived_at is not None:
+        raise Invalid(f"project '{project.title}' is archived")
+    script = _check_current(session, storyboard)
+    profile = project.channel.profile or {}
+    source = _image_source(data.images, profile)
+    music = _music_asset(session, project.id, data.music_asset_id)
+
+    narration: dict[str, Any] = {"text": script.body}
+    voice = data.voice or profile.get("voice")
+    if isinstance(voice, str) and voice:
+        narration["voice"] = voice
+    speed = data.speed or profile_number(profile, "speed", 0)
+    if speed:
+        narration["speed"] = speed
+    narration_job = create_job(
+        session,
+        runtime,
+        actor,
+        JobCreate(
+            project_id=project.id,
+            workflow_id=NARRATION_WORKFLOW,
+            title=f"Narration (script v{script.version})",
+            parameters=narration,
+        ),
+    )
+
+    scenes = storyboard.scenes
+    image_jobs: list[Job] = []
+    if source == ImageSource.SDXL:
+        style = storyboard.style or profile.get("image_style")
+        negative = storyboard.negative_prompt or profile.get("negative_prompt")
+        for index, group in enumerate(chunks(scenes, SCENES_PER_IMAGE_JOB)):
+            first = index * SCENES_PER_IMAGE_JOB + 1
+            parameters: dict[str, Any] = {"scenes": [scene["visual"] for scene in group]}
+            if isinstance(style, str) and style:
+                parameters["style"] = style
+            if isinstance(negative, str) and negative:
+                parameters["negative_prompt"] = negative
+            image_jobs.append(
+                create_job(
+                    session,
+                    runtime,
+                    actor,
+                    JobCreate(
+                        project_id=project.id,
+                        workflow_id=IMAGE_WORKFLOWS[source],
+                        title=f"Scenes {first}-{first + len(group) - 1}",
+                        parameters=parameters,
+                    ),
+                )
+            )
+    else:
+        for number, scene in enumerate(scenes, start=1):
+            image_jobs.append(
+                create_job(
+                    session,
+                    runtime,
+                    actor,
+                    JobCreate(
+                        project_id=project.id,
+                        workflow_id=IMAGE_WORKFLOWS[source],
+                        title=f"Scene {number} (placeholder)",
+                        parameters={"prompt": scene["visual"], "width": 1080, "height": 1920},
+                    ),
+                )
+            )
+
+    for older in list_productions(session, project.id):
+        if older.status == ProductionStatus.ACTIVE:
+            older.status = ProductionStatus.SUPERSEDED
+    production = Production(
+        id=new_id("prd"),
+        project_id=project.id,
+        storyboard_id=storyboard.id,
+        status=ProductionStatus.ACTIVE,
+        image_source=source,
+        settings={
+            "voice": narration.get("voice"),
+            "speed": narration.get("speed"),
+            "music_asset_id": music.id if music else None,
+        },
+        narration_job_id=narration_job.id,
+        image_job_ids=[job.id for job in image_jobs],
+        created_by=actor.label,
+    )
+    session.add(production)
+    audit.record(
+        session,
+        actor,
+        "production.started",
+        "project",
+        project.id,
+        {
+            "production_id": production.id,
+            "storyboard_id": storyboard.id,
+            "images": str(source),
+            "jobs": [narration_job.id, *production.image_job_ids],
+        },
+    )
+    return production
+
+
+# -- render ----------------------------------------------------------------------------------
+
+
+def _approved_outputs(session: Session, job: Job | None, what: str) -> list[Asset]:
+    if job is None:
+        raise Conflict(f"the {what} job is missing", code="not_ready")
+    if job.status != JobStatus.COMPLETED:
+        raise Conflict(f"the {what} job is {job.status}, not completed", code="not_ready")
+    assets = list(
+        session.scalars(select(Asset).where(Asset.job_id == job.id).order_by(Asset.filename))
+    )
+    if any(asset.status == AssetStatus.PENDING_REVIEW for asset in assets):
+        raise Conflict(f"the {what} results wait for your review", code="not_ready")
+    approved = [asset for asset in assets if asset.status == AssetStatus.APPROVED]
+    if not approved:
+        raise Conflict(f"the {what} results were rejected: produce again", code="not_ready")
+    return approved
+
+
+def render(
+    session: Session, runtime: Runtime, actor: Actor, production_id: str, data: RenderRequest
+) -> Production:
+    """Create the video job from the production's approved narration and images."""
+    production = get_production(session, production_id)
+    if production.status != ProductionStatus.ACTIVE:
+        raise Conflict("this production was replaced by a newer one", code="superseded")
+    project = get_project(session, production.project_id)
+    storyboard = get_storyboard(session, production.storyboard_id)
+    _check_current(session, storyboard)
+    if production.render_job_id:
+        previous = session.get(Job, production.render_job_id)
+        if previous is not None and previous.status in UNFINISHED:
+            raise Conflict("a render of this production is already on its way", code="busy")
+        if previous is not None and previous.status == JobStatus.COMPLETED:
+            videos = _outputs_of(session, previous.id, "video")
+            if any(v.status != AssetStatus.REJECTED for v in videos):
+                raise Conflict(
+                    "this production already has a video; reject it before rendering again",
+                    code="busy",
+                )
+
+    narration_files = _approved_outputs(
+        session, session.get(Job, production.narration_job_id), "narration"
+    )
+    by_role = {asset.role: asset for asset in narration_files}
+    if "narration" not in by_role or "timings" not in by_role:
+        raise Conflict("the narration job did not produce narration and timings", code="not_ready")
+    images: list[Asset] = []
+    for job_id in production.image_job_ids:
+        job = session.get(Job, job_id)
+        images += [a for a in _approved_outputs(session, job, "image") if a.kind == "image"]
+    if len(images) != len(storyboard.scenes):
+        raise Conflict(
+            f"{len(images)} approved images for {len(storyboard.scenes)} scenes",
+            code="not_ready",
+        )
+
+    inputs = [JobInputIn(role="images", asset_id=image.id) for image in images]
+    inputs += [
+        JobInputIn(role=role, asset_id=by_role[role].id) for role in ("narration", "timings")
+    ]
+    if "captions" in by_role:
+        inputs.append(JobInputIn(role="captions", asset_id=by_role["captions"].id))
+    music_id = production.settings.get("music_asset_id")
+    music = _music_asset(session, project.id, music_id) if music_id else None
+    if music is not None:
+        inputs.append(JobInputIn(role="music", asset_id=music.id))
+
+    profile = project.channel.profile or {}
+    seconds = float(by_role["narration"].meta.get("duration_seconds") or 0)
+    parameters: dict[str, Any] = {
+        "scene_words": [int(scene["words"]) for scene in storyboard.scenes],
+        "max_duration_seconds": min(LONGEST_VIDEO_SECONDS, max(5, math.ceil(seconds + 2))),
+    }
+    motion = data.motion or profile.get("motion")
+    if motion in ("ken_burns", "still"):
+        parameters["motion"] = motion
+    volume = data.music_volume_db
+    if volume is None:
+        volume = profile.get("music_volume_db")
+    if isinstance(volume, int | float) and not isinstance(volume, bool) and music is not None:
+        parameters["music_volume_db"] = volume
+    job = create_job(
+        session,
+        runtime,
+        actor,
+        JobCreate(
+            project_id=project.id,
+            workflow_id=RENDER_WORKFLOW,
+            title=f"Video (storyboard v{storyboard.version})",
+            parameters=parameters,
+            inputs=inputs,
+        ),
+    )
+    production.render_job_id = job.id
+    audit.record(
+        session,
+        actor,
+        "production.render",
+        "project",
+        project.id,
+        {"production_id": production.id, "job_id": job.id},
+    )
+    return production
+
+
+def _outputs_of(session: Session, job_id: str, role: str) -> list[Asset]:
+    return list(session.scalars(select(Asset).where(Asset.job_id == job_id, Asset.role == role)))
+
+
+def production_for_job(session: Session, job_id: str) -> Production | None:
+    """The production whose render made this job, if any."""
+    return session.scalar(select(Production).where(Production.render_job_id == job_id))
+
+
+# -- where it stands -------------------------------------------------------------------------
+
+
+def stage_of(session: Session, production: Production) -> tuple[str, str]:
+    """A short status for the dashboard and the CLI, worked out from the jobs and files."""
+    if production.status == ProductionStatus.SUPERSEDED:
+        return "superseded", "replaced by a newer production"
+    if production.render_job_id:
+        job = session.get(Job, production.render_job_id)
+        if job is not None:
+            return _render_stage(session, job)
+    jobs = [
+        job
+        for job_id in [production.narration_job_id, *production.image_job_ids]
+        if job_id and (job := session.get(Job, job_id)) is not None
+    ]
+    blocked = [job for job in jobs if job.status == JobStatus.BLOCKED_BY_POLICY]
+    if blocked:
+        return "blocked", f"{len(blocked)} job(s) blocked by the spend or licence policy"
+    stopped = [job for job in jobs if job.status in (JobStatus.FAILED, JobStatus.CANCELLED)]
+    if stopped:
+        return "failed", f"{len(stopped)} job(s) failed or were cancelled: produce again"
+    waiting = [job for job in jobs if job.status == JobStatus.AWAITING_APPROVAL]
+    if waiting:
+        return "awaiting_approval", f"{len(waiting)} job(s) wait for your approval"
+    if any(job.status != JobStatus.COMPLETED for job in jobs):
+        return "generating", "narration and images are being made"
+    files = list(session.scalars(select(Asset).where(Asset.job_id.in_([job.id for job in jobs]))))
+    if any(f.status == AssetStatus.PENDING_REVIEW for f in files):
+        return "results_review", "review the narration and the images"
+    if any(f.status == AssetStatus.REJECTED for f in files):
+        return "results_rejected", "some results were rejected: produce again"
+    return "ready_to_render", "narration and images are approved: render the video"
+
+
+def _render_stage(session: Session, job: Job) -> tuple[str, str]:
+    if job.status == JobStatus.AWAITING_APPROVAL:
+        return "render_approval", "the render waits for your approval"
+    if job.status in UNFINISHED:
+        return "rendering", job.progress_message or "the video is being rendered"
+    if job.status != JobStatus.COMPLETED:
+        return "render_failed", f"the render {job.status}: {job.error_message or job.cancel_reason}"
+    videos = _outputs_of(session, job.id, "video")
+    if any(v.status == AssetStatus.APPROVED for v in videos):
+        return "done", "the video is approved"
+    if any(v.status == AssetStatus.PENDING_REVIEW for v in videos):
+        return "video_review", "the video waits for your editorial review"
+    return "video_rejected", "the video was rejected: render again or produce again"
+
+
+def production_out(session: Session, production: Production) -> ProductionOut:
+    stage, message = stage_of(session, production)
+    return ProductionOut(
+        id=production.id,
+        project_id=production.project_id,
+        storyboard_id=production.storyboard_id,
+        status=ProductionStatus(production.status),
+        image_source=ImageSource(production.image_source),
+        settings=production.settings,
+        narration_job_id=production.narration_job_id,
+        image_job_ids=list(production.image_job_ids),
+        render_job_id=production.render_job_id,
+        created_by=production.created_by,
+        created_at=production.created_at,
+        updated_at=production.updated_at,
+        stage=stage,
+        stage_message=message,
+    )

@@ -1,0 +1,275 @@
+"""Request and response bodies of the production pipeline (Milestone 4).
+
+AI Studio requests, research sources, script and storyboard versions, productions,
+editorial reviews and the creative library.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any, Literal
+
+from pydantic import Field
+
+from accc.domain.enums import (
+    CheckSeverity,
+    CommercialUse,
+    DraftStatus,
+    ImageSource,
+    LibraryKind,
+    LibraryStatus,
+    ProductionStatus,
+    RequestKind,
+    RequestStatus,
+)
+from accc.schemas.common import Out, Schema
+
+# -- AI Studio --------------------------------------------------------------------------
+
+
+class RequestCreate(Schema):
+    channel_id: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=1, max_length=200)
+    brief: str = Field(default="", max_length=10_000)
+
+
+class RequestDecision(Schema):
+    decision: Literal["accept", "decline"]
+    note: str = Field(default="", max_length=2000)
+
+
+class RequestOut(Out):
+    id: str
+    channel_id: str
+    kind: RequestKind
+    status: RequestStatus
+    title: str
+    brief: str
+    project_id: str | None
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    decided_by: str | None
+    decided_at: datetime | None
+    decision_note: str
+
+
+# -- research -----------------------------------------------------------------------
+
+
+class SourceCreate(Schema):
+    url: str = Field(min_length=8, max_length=2000)
+    title: str = Field(min_length=1, max_length=300)
+    publisher: str = Field(default="", max_length=200)
+    accessed_on: date | None = None
+    excerpt: str = Field(default="", max_length=2000)
+    notes: str = Field(default="", max_length=2000)
+
+
+class SourceOut(Out):
+    id: str
+    project_id: str
+    url: str
+    title: str
+    publisher: str
+    accessed_on: date
+    excerpt: str
+    notes: str
+    created_by: str
+    created_at: datetime
+
+
+# -- scripts and storyboards ----------------------------------------------------------
+
+
+class CheckOut(Out):
+    code: str
+    severity: CheckSeverity
+    message: str
+    project_id: str | None = None
+    score: float | None = None
+
+
+class Claim(Schema):
+    text: str = Field(min_length=1, max_length=500)
+    source_ids: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ClaimOut(Out):
+    text: str
+    source_ids: list[str]
+
+
+class ScriptCreate(Schema):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=20_000)
+    notes: str = Field(default="", max_length=5000)
+    claims: list[Claim] = Field(default_factory=list, max_length=50)
+
+
+class ScriptOut(Out):
+    id: str
+    project_id: str
+    version: int
+    title: str
+    body: str
+    notes: str
+    claims: list[ClaimOut]
+    word_count: int
+    estimated_seconds: float
+    checks: list[CheckOut]
+    status: DraftStatus
+    approval_id: str | None
+    created_by: str
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class SceneIn(Schema):
+    narration: str = Field(min_length=1, max_length=2000)
+    visual: str = Field(min_length=1, max_length=400)
+    notes: str = Field(default="", max_length=500)
+
+
+class StoryboardCreate(Schema):
+    script_id: str | None = Field(default=None, max_length=40)
+    style: str = Field(default="", max_length=400)
+    negative_prompt: str = Field(default="", max_length=400)
+    scenes: list[SceneIn] = Field(min_length=1, max_length=30)
+    notes: str = Field(default="", max_length=5000)
+
+
+class SceneOut(Out):
+    narration: str
+    visual: str
+    notes: str
+    words: int
+
+
+class StoryboardOut(Out):
+    id: str
+    project_id: str
+    script_id: str
+    version: int
+    style: str
+    negative_prompt: str
+    scenes: list[SceneOut]
+    notes: str
+    checks: list[CheckOut]
+    status: DraftStatus
+    approval_id: str | None
+    created_by: str
+    created_at: datetime
+    decided_at: datetime | None
+
+
+# -- productions ----------------------------------------------------------------------
+
+
+class ProduceRequest(Schema):
+    images: ImageSource | None = None
+    voice: str | None = Field(default=None, max_length=40)
+    speed: float | None = Field(default=None, ge=0.5, le=2.0)
+    music_asset_id: str | None = Field(default=None, max_length=40)
+
+
+class RenderRequest(Schema):
+    motion: Literal["ken_burns", "still"] | None = None
+    music_volume_db: float | None = Field(default=None, ge=-40, le=-6)
+
+
+class ProductionOut(Out):
+    id: str
+    project_id: str
+    storyboard_id: str
+    status: ProductionStatus
+    image_source: ImageSource
+    settings: dict[str, Any]
+    narration_job_id: str | None
+    image_job_ids: list[str]
+    render_job_id: str | None
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    #: Where it stands, worked out from its jobs and files (see services.productions).
+    stage: str
+    stage_message: str
+
+
+# -- editorial review ------------------------------------------------------------------
+
+
+class ChecklistItemOut(Out):
+    key: str
+    label: str
+    kind: Literal["auto", "manual"]
+    #: auto: pass | warn | fail | n/a; manual: checked | unchecked
+    state: str
+    detail: str
+    checked_by: str | None = None
+    checked_at: str | None = None
+
+
+class Finding(Schema):
+    severity: Literal["info", "minor", "major", "blocker"]
+    area: str = Field(min_length=1, max_length=60)
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class QualityReport(Schema):
+    summary: str = Field(min_length=1, max_length=3000)
+    recommendation: Literal["approve", "fix", "reject"]
+    findings: list[Finding] = Field(default_factory=list, max_length=50)
+
+
+class EditorialUpdate(Schema):
+    #: Manual item keys and whether they are ticked.
+    answers: dict[str, bool] = Field(default_factory=dict)
+    synthetic_media: bool | None = None
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+class EditorialOut(Out):
+    asset_id: str
+    project_id: str
+    items: list[ChecklistItemOut]
+    synthetic_media: bool | None
+    notes: str
+    report: dict[str, Any]
+    #: True when the video may be approved: every manual item ticked, the synthetic-media
+    #: decision made, and no automatic item failing.
+    complete: bool
+    missing: list[str]
+
+
+# -- creative library -------------------------------------------------------------------
+
+
+class LibraryItemOut(Out):
+    id: str
+    kind: LibraryKind
+    title: str
+    filename: str
+    media_type: str
+    size_bytes: int
+    sha256: str
+    licence: str
+    commercial_use: CommercialUse
+    attribution: str
+    source_url: str
+    author: str
+    verified_on: date | None
+    notes: str
+    status: LibraryStatus
+    created_by: str
+    created_at: datetime
+    content_url: str
+
+
+class LibraryItemUpdate(Schema):
+    status: LibraryStatus | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class MusicChoice(Schema):
+    library_item_id: str = Field(min_length=1, max_length=40)

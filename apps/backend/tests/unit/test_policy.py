@@ -174,3 +174,25 @@ def test_evaluate_job_combines_spend_and_licence() -> None:
     )
     assert allowed.allowed
     assert [w.code for w in allowed.warnings] == ["model_conditional"]
+
+
+def test_library_licences() -> None:
+    from datetime import date
+
+    from accc.domain.policy import ChannelFacts, LibraryFacts, check_library_licence
+
+    paid, free = ChannelFacts("chn_paid", monetised=True), ChannelFacts("chn_free", monetised=False)
+    checked = date(2026, 12, 1)
+
+    def codes(use: str, channel: ChannelFacts, verified: date | None = checked) -> list[str]:
+        decision = check_library_licence(LibraryFacts("lib_1", "Song", use, verified), channel)
+        return [r.code for r in decision.reasons] + [w.code for w in decision.warnings]
+
+    assert codes("allowed", paid) == []
+    assert codes("allowed", paid, None) == ["library_licence_unverified"]
+    assert codes("allowed", free, None) == []
+    assert codes("non_commercial", paid) == ["library_licence_refused"]
+    assert codes("conditional", paid) == ["library_licence_refused"]
+    assert codes("non_commercial", free) == ["library_licence_limited"]
+    assert codes("unknown", free) == ["library_licence_unknown"]
+    assert codes("something-else", free) == ["library_licence_unknown"]

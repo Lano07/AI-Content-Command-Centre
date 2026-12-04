@@ -1,7 +1,7 @@
 // Generated from the command centre's API schema by `uv run python -m accc.api.typescript`.
 // Do not edit by hand: change the Pydantic schemas, then regenerate.
 
-export type ApprovalAction = "run_generation" | "accept_result" | "delete_project" | "delete_asset" | "upload_private" | "publish_public" | "schedule_publish" | "connect_account" | "enable_trial_provider";
+export type ApprovalAction = "run_generation" | "accept_result" | "delete_project" | "delete_asset" | "upload_private" | "publish_public" | "schedule_publish" | "connect_account" | "enable_trial_provider" | "approve_script" | "approve_storyboard";
 
 export interface ApprovalDecision {
   decision: "approve" | "reject";
@@ -104,6 +104,36 @@ export interface ChannelUpdate {
   archived?: boolean | null;
 }
 
+export interface CheckOut {
+  code: string;
+  severity: CheckSeverity;
+  message: string;
+  project_id: string | null;
+  score: number | null;
+}
+
+export type CheckSeverity = "notice" | "warning";
+
+export interface ChecklistItemOut {
+  key: string;
+  label: string;
+  kind: "auto" | "manual";
+  state: string;
+  detail: string;
+  checked_by: string | null;
+  checked_at: string | null;
+}
+
+export interface Claim {
+  text: string;
+  source_ids?: string[];
+}
+
+export interface ClaimOut {
+  text: string;
+  source_ids: string[];
+}
+
 export interface ClaimRequest {
   worker_id: string;
   providers: string[];
@@ -130,12 +160,38 @@ export interface CompletedOutput {
 
 export type CostClass = "free" | "trial" | "paid" | "unknown";
 
+/** Status of one script or storyboard version. */
+export type DraftStatus = "pending_approval" | "approved" | "rejected" | "superseded";
+
+export interface EditorialOut {
+  asset_id: string;
+  project_id: string;
+  items: ChecklistItemOut[];
+  synthetic_media: boolean | null;
+  notes: string;
+  report: Record<string, unknown>;
+  complete: boolean;
+  missing: string[];
+}
+
+export interface EditorialUpdate {
+  answers?: Record<string, boolean>;
+  synthetic_media?: boolean | null;
+  notes?: string | null;
+}
+
 export type Execution = "local" | "remote";
 
 export interface FailRequest {
   error: JobErrorIn;
   retryable?: boolean;
   log_tail?: string;
+}
+
+export interface Finding {
+  severity: "info" | "minor" | "major" | "blocker";
+  area: string;
+  text: string;
 }
 
 export interface HTTPValidationError {
@@ -157,6 +213,8 @@ export interface HeartbeatResponse {
   lease_expires_at: string;
   cancel_requested: boolean;
 }
+
+export type ImageSource = "sdxl" | "placeholder";
 
 /** Which approved files a job may take as input, for one role. */
 export interface InputRuleOut {
@@ -305,6 +363,36 @@ export interface LeaseOut {
   heartbeat_interval_seconds: number;
 }
 
+export interface LibraryItemOut {
+  id: string;
+  kind: LibraryKind;
+  title: string;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  licence: string;
+  commercial_use: CommercialUse;
+  attribution: string;
+  source_url: string;
+  author: string;
+  verified_on: string | null;
+  notes: string;
+  status: LibraryStatus;
+  created_by: string;
+  created_at: string;
+  content_url: string;
+}
+
+export interface LibraryItemUpdate {
+  status?: LibraryStatus | null;
+  notes?: string | null;
+}
+
+export type LibraryKind = "music";
+
+export type LibraryStatus = "active" | "retired";
+
 export interface LimitsOut {
   max_runtime_seconds: number;
   max_output_bytes: number;
@@ -345,6 +433,10 @@ export interface ModelOut {
   in_config: boolean;
 }
 
+export interface MusicChoice {
+  library_item_id: string;
+}
+
 export interface OutputRuleOut {
   role: string;
   media_types: string[];
@@ -356,6 +448,32 @@ export interface PolicyReasonOut {
   code: string;
   message: string;
 }
+
+export interface ProduceRequest {
+  images?: ImageSource | null;
+  voice?: string | null;
+  speed?: number | null;
+  music_asset_id?: string | null;
+}
+
+export interface ProductionOut {
+  id: string;
+  project_id: string;
+  storyboard_id: string;
+  status: ProductionStatus;
+  image_source: ImageSource;
+  settings: Record<string, unknown>;
+  narration_job_id: string | null;
+  image_job_ids: string[];
+  render_job_id: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  stage: string;
+  stage_message: string;
+}
+
+export type ProductionStatus = "active" | "superseded";
 
 export interface ProjectCreate {
   channel_id: string;
@@ -379,6 +497,11 @@ export interface ProjectDetailOut {
   jobs: JobOut[];
   assets: AssetOut[];
   approvals: ApprovalOut[];
+  requests: RequestOut[];
+  sources: SourceOut[];
+  scripts: ScriptOut[];
+  storyboards: StoryboardOut[];
+  productions: ProductionOut[];
 }
 
 export type ProjectFormat = "short" | "episode" | "clip" | "other";
@@ -447,13 +570,140 @@ export interface ProviderUpdateResult {
   approval_id: string | null;
 }
 
+export interface QualityReport {
+  summary: string;
+  recommendation: "approve" | "fix" | "reject";
+  findings?: Finding[];
+}
+
+export interface RenderRequest {
+  motion?: ("ken_burns" | "still") | null;
+  music_volume_db?: number | null;
+}
+
+export interface RequestCreate {
+  channel_id: string;
+  title: string;
+  brief?: string;
+}
+
+export interface RequestDecision {
+  decision: "accept" | "decline";
+  note?: string;
+}
+
+export type RequestKind = "request" | "pitch";
+
+export interface RequestOut {
+  id: string;
+  channel_id: string;
+  kind: RequestKind;
+  status: RequestStatus;
+  title: string;
+  brief: string;
+  project_id: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string;
+}
+
+export type RequestStatus = "proposed" | "open" | "in_progress" | "done" | "declined";
+
 export type Role = "operator" | "agent" | "worker" | "system";
+
+export interface SceneIn {
+  narration: string;
+  visual: string;
+  notes?: string;
+}
+
+export interface SceneOut {
+  narration: string;
+  visual: string;
+  notes: string;
+  words: number;
+}
+
+export interface ScriptCreate {
+  title: string;
+  body: string;
+  notes?: string;
+  claims?: Claim[];
+}
+
+export interface ScriptOut {
+  id: string;
+  project_id: string;
+  version: number;
+  title: string;
+  body: string;
+  notes: string;
+  claims: ClaimOut[];
+  word_count: number;
+  estimated_seconds: number;
+  checks: CheckOut[];
+  status: DraftStatus;
+  approval_id: string | null;
+  created_by: string;
+  created_at: string;
+  decided_at: string | null;
+}
 
 export interface SessionOut {
   role: Role;
   /** Send as X-ACCC-CSRF on every change made with the session */
   csrf_token: string | null;
   expires_at: string | null;
+}
+
+export interface SourceCreate {
+  url: string;
+  title: string;
+  publisher?: string;
+  accessed_on?: string | null;
+  excerpt?: string;
+  notes?: string;
+}
+
+export interface SourceOut {
+  id: string;
+  project_id: string;
+  url: string;
+  title: string;
+  publisher: string;
+  accessed_on: string;
+  excerpt: string;
+  notes: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface StoryboardCreate {
+  script_id?: string | null;
+  style?: string;
+  negative_prompt?: string;
+  scenes: SceneIn[];
+  notes?: string;
+}
+
+export interface StoryboardOut {
+  id: string;
+  project_id: string;
+  script_id: string;
+  version: number;
+  style: string;
+  negative_prompt: string;
+  scenes: SceneOut[];
+  notes: string;
+  checks: CheckOut[];
+  status: DraftStatus;
+  approval_id: string | null;
+  created_by: string;
+  created_at: string;
+  decided_at: string | null;
 }
 
 export interface SystemStatusOut {

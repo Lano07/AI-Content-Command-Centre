@@ -14,8 +14,19 @@ from accc.schemas.core import (
     ProjectOut,
     ProjectUpdate,
 )
+from accc.schemas.pipeline import RequestOut, ScriptOut, SourceOut, StoryboardOut
 from accc.security import Principal
-from accc.services import approvals, assets, jobs, projects
+from accc.services import (
+    approvals,
+    assets,
+    jobs,
+    productions,
+    projects,
+    scripts,
+    sources,
+    storyboards,
+    studio,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -63,6 +74,24 @@ def get_project(
             approvals=[
                 ApprovalOut.model_validate(a)
                 for a in approvals.list_approvals(session, project_id=project_id)
+            ],
+            requests=[
+                RequestOut.model_validate(r)
+                for r in studio.list_requests(session, project_id=project_id)
+            ],
+            sources=[
+                SourceOut.model_validate(s) for s in sources.list_sources(session, project_id)
+            ],
+            scripts=[
+                ScriptOut.model_validate(s) for s in scripts.list_scripts(session, project_id)
+            ],
+            storyboards=[
+                StoryboardOut.model_validate(s)
+                for s in storyboards.list_storyboards(session, project_id)
+            ],
+            productions=[
+                productions.production_out(session, p)
+                for p in productions.list_productions(session, project_id)
             ],
         )
 

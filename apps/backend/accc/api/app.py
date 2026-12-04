@@ -13,7 +13,19 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from accc import __version__
 from accc.api.errors import install_error_handlers
 from accc.api.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
-from accc.api.routes import approvals, assets, audit, channels, jobs, projects, registry, system
+from accc.api.routes import (
+    approvals,
+    assets,
+    audit,
+    channels,
+    jobs,
+    library,
+    pipeline,
+    projects,
+    registry,
+    studio,
+    system,
+)
 from accc.api.routes import worker as worker_routes
 from accc.api.static import mount_dashboard
 from accc.config import Settings, get_settings
@@ -80,6 +92,9 @@ def create_app(settings: Settings | None = None, *, runtime: Runtime | None = No
         registry,
         audit,
         worker_routes,
+        studio,
+        pipeline,
+        library,
     ):
         app.include_router(module.router, prefix="/api")
     mount_dashboard(app, settings.dashboard_path)
