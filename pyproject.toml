@@ -1,0 +1,59 @@
+# Workspace root for the AI Content Command Centre.
+#
+# This file is not a package itself. It ties the Python packages together so one
+# `uv sync` installs everything and one `uv run pytest` tests everything:
+#   apps/backend           -> package "accc"         (control plane: API, database, policy, CLI)
+#   cloud-workers/shared   -> package "accc-worker"  (worker runtime, standard library only)
+
+[project]
+name = "ai-content-command-centre"
+version = "0.1.0"
+description = "Free-first, human-approved AI content production command centre"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["accc", "accc-worker"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0",
+    "ruff>=0.15",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/backend", "cloud-workers/shared"]
+
+[tool.uv.sources]
+accc = { workspace = true }
+accc-worker = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["apps/backend/tests", "cloud-workers/shared/tests", "tests"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+markers = [
+    "e2e: end-to-end tests that start a real server and a real worker process",
+]
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["apps/dashboard"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PTH", "C4"]
+ignore = [
+    "S101",   # assert is fine in tests
+    "B008",   # FastAPI uses function calls in argument defaults (Depends)
+    "RUF012", # mutable class attributes are fine for SQLAlchemy/Pydantic declarations
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S105", "S106", "S108", "S311", "S603", "S607"]
+"tests/**" = ["S105", "S106", "S108", "S311", "S603", "S607"]
+"**/migrations/versions/*.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["accc", "accc_worker"]

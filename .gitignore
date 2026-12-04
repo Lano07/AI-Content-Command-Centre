@@ -1,0 +1,65 @@
+# --- Secrets: never commit ---------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+client_secret*.json
+token*.json
+credentials*.json
+
+# --- Runtime data: database, media, exchange folders, backups ---------------
+# Generated media and the database live here. They are tracked through asset
+# records in the database, not through Git (blueprint: repository hygiene).
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+
+# --- Model weights and large media (never in Git) ----------------------------
+*.safetensors
+*.ckpt
+*.gguf
+*.onnx
+*.bin
+*.pt
+*.pth
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.flac
+creative-library/**/media/
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+.coverage
+htmlcov/
+
+# --- Node / dashboard ----------------------------------------------------------
+node_modules/
+apps/dashboard/dist/
+apps/dashboard/node_modules/
+*.tsbuildinfo
+
+# --- Editors and OS ------------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Claude Code personal settings ---------------------------------------------
+.claude/settings.local.json
