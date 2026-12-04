@@ -236,7 +236,8 @@ risk and upgrade work, and React Router 8.5 needs Node 22.22 or newer.
   needed to build; `accc doctor` checks it.
 
 **Consequences.**
-- 44 npm packages in total, and `npm audit` reported 0 known vulnerabilities on 4 December 2026.
+- 41 npm packages, plus a few native binaries for the build tools that depend on the platform (46 packages in
+  total on Linux). `npm audit` reported 0 known vulnerabilities on 4 December 2026.
 - If the dashboard grows into heavy client-side caching or complex forms, revisit TanStack Query.
 
 ## ADR-011: TypeScript types generated from the API schema by Python

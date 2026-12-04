@@ -1,6 +1,8 @@
 # Implementation plan
 
-Status: **Milestone 1 in progress** (this branch). Last updated 4 December 2026.
+Status: **Milestone 1 complete on this branch (pull request #1), waiting for your review.** All acceptance
+criteria pass in tests on Linux. The Windows half of criterion 1 still needs one run of the setup on the Acer.
+Last updated 4 December 2026.
 
 This plan turns the blueprint's eight roadmap phases into milestones that each end in something you can run and
 check. Every milestone keeps the same rules: zero additional spend, private-first publishing, VODPulseClips untouched,
