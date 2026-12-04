@@ -8,14 +8,20 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from accc import timeutil
-from accc.database.models import Approval, Job, JobEvent, Provider, Workflow
+from accc.database.models import Approval, Asset, Job, JobEvent, Project, Provider, Workflow
 from accc.domain.actors import SYSTEM, Actor
-from accc.domain.enums import ApprovalAction, ApprovalStatus, JobStatus, WorkflowStatus
+from accc.domain.enums import (
+    ApprovalAction,
+    ApprovalStatus,
+    AssetStatus,
+    JobStatus,
+    WorkflowStatus,
+)
 from accc.domain.job_states import LEASED, TERMINAL, assert_transition
 from accc.domain.policy import PolicyDecision
 from accc.ids import new_id
 from accc.registry.workflows import ParameterError, prepare_parameters
-from accc.schemas.core import JobCreate
+from accc.schemas.core import JobCreate, JobInputIn
 from accc.services import audit, storage
 from accc.services.approvals import create_approval
 from accc.services.errors import Conflict, Invalid, NotFound, PolicyDenied
@@ -119,6 +125,75 @@ def block_by_policy(
     )
 
 
+def resolve_inputs(
+    session: Session, workflow: Workflow, project: Project, requested: list[JobInputIn]
+) -> list[dict[str, str]]:
+    """Check requested input files against the workflow's input rules.
+
+    An input must be an approved file of the same project, of an allowed media type,
+    and each role must get the number of files the workflow asks for.
+    """
+    rules = {rule["role"]: rule for rule in workflow.inputs or []}
+    problems: list[str] = []
+    resolved: list[dict[str, str]] = []
+    counts: dict[str, int] = {}
+    seen: set[tuple[str, str]] = set()
+    for item in requested:
+        rule = rules.get(item.role)
+        if rule is None:
+            allowed = ", ".join(rules) or "none"
+            problems.append(f"{item.role}: this workflow takes no such input (allowed: {allowed})")
+            continue
+        asset = session.get(Asset, item.asset_id)
+        if asset is None:
+            problems.append(f"{item.role}: file '{item.asset_id}' not found")
+        elif asset.project_id != project.id:
+            problems.append(f"{item.role}: file '{asset.id}' belongs to another project")
+        elif asset.status != AssetStatus.APPROVED:
+            problems.append(
+                f"{item.role}: file '{asset.id}' is {asset.status}; only approved files can be used"
+            )
+        elif asset.media_type not in rule["media_types"]:
+            problems.append(
+                f"{item.role}: file '{asset.id}' is {asset.media_type}; allowed: "
+                f"{', '.join(rule['media_types'])}"
+            )
+        elif (item.role, asset.id) in seen:
+            problems.append(f"{item.role}: file '{asset.id}' is listed twice")
+        else:
+            seen.add((item.role, asset.id))
+            resolved.append({"role": item.role, "asset_id": asset.id})
+            counts[item.role] = counts.get(item.role, 0) + 1
+    for role, rule in rules.items():
+        count = counts.get(role, 0)
+        if not rule["min_count"] <= count <= rule["max_count"]:
+            wanted = (
+                str(rule["min_count"])
+                if rule["min_count"] == rule["max_count"]
+                else f"{rule['min_count']}-{rule['max_count']}"
+            )
+            problems.append(f"{role}: needs {wanted} file(s), got {count}")
+    if problems:
+        raise Invalid("job inputs are invalid", code="invalid_inputs", problems=problems)
+    return resolved
+
+
+def _input_details(session: Session, inputs: list[dict[str, str]]) -> list[dict[str, str]]:
+    details = []
+    for item in inputs:
+        asset = session.get(Asset, item["asset_id"])
+        details.append(
+            {
+                "role": item["role"],
+                "asset_id": item["asset_id"],
+                "filename": asset.filename if asset else "",
+                "media_type": asset.media_type if asset else "",
+                "size_bytes": asset.size_bytes if asset else 0,
+            }
+        )
+    return details
+
+
 def create_job(session: Session, runtime: Runtime, actor: Actor, data: JobCreate) -> Job:
     project = get_project(session, data.project_id)
     if project.archived_at is not None:
@@ -143,6 +218,7 @@ def create_job(session: Session, runtime: Runtime, actor: Actor, data: JobCreate
         raise Invalid(
             "job parameters are invalid", code="invalid_parameters", problems=error.problems
         ) from None
+    inputs = resolve_inputs(session, workflow, project, data.inputs)
 
     job = Job(
         id=new_id("job"),
@@ -154,6 +230,7 @@ def create_job(session: Session, runtime: Runtime, actor: Actor, data: JobCreate
         status=JobStatus.DRAFT,
         priority=data.priority,
         parameters=parameters,
+        inputs=inputs,
         max_attempts=runtime.settings.max_job_attempts,
         requested_by=actor.label,
     )
@@ -195,6 +272,7 @@ def create_job(session: Session, runtime: Runtime, actor: Actor, data: JobCreate
                 "provider_cost_class": provider.cost_class,
                 "model_id": workflow.model_id,
                 "parameters": parameters,
+                "inputs": _input_details(session, inputs),
                 "warnings": warnings,
             },
             requested_by=actor.label,

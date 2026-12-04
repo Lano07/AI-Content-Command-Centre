@@ -129,3 +129,55 @@ def test_start_up_refuses_an_outdated_database(settings: Settings) -> None:
 def test_start_up_refuses_placeholder_secrets(make_settings: Callable[..., Settings]) -> None:
     with pytest.raises(StartupError, match="ACCC_OPERATOR_TOKEN is not set"):
         build_runtime(make_settings(operator_token="change-me"))
+
+
+def _fill_row(connection, table: str, values: dict[str, object]) -> None:  # type: ignore[no-untyped-def]
+    """Insert a row, giving every other required column a placeholder value."""
+    row = dict(values)
+    for _, name, kind, notnull, default, _pk in connection.exec_driver_sql(
+        f"PRAGMA table_info({table})"
+    ):
+        if name in row or not notnull or default is not None:
+            continue
+        kind = kind.upper()
+        if "INT" in kind or "BOOL" in kind:
+            row[name] = 0
+        elif "JSON" in kind:
+            row[name] = "{}"
+        elif "DATE" in kind:
+            row[name] = "2026-12-01 00:00:00.000000"
+        else:
+            row[name] = "x"
+    columns = ", ".join(row)
+    marks = ", ".join(f":{c}" for c in row)
+    # Table and column names come from this test and the schema; values are bound parameters.
+    connection.execute(text(f"INSERT INTO {table} ({columns}) VALUES ({marks})"), row)  # noqa: S608
+
+
+def test_upgrading_a_milestone_1_database_keeps_its_rows(db: Database, settings: Settings) -> None:
+    config = alembic_config(settings.sqlalchemy_url)
+    with db.engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0001")
+    with db.engine.begin() as connection:
+        _fill_row(connection, "channels", {"id": "chn_1", "slug": "one"})
+        _fill_row(connection, "projects", {"id": "prj_1", "channel_id": "chn_1"})
+        _fill_row(connection, "providers", {"id": "mock"})
+        _fill_row(connection, "workflows", {"id": "mock.placeholder-image@1", "version": 1})
+        _fill_row(
+            connection,
+            "jobs",
+            {
+                "id": "job_1",
+                "project_id": "prj_1",
+                "workflow_id": "mock.placeholder-image@1",
+                "provider_id": "mock",
+            },
+        )
+    result = upgrade(db.engine, settings.backups_path)
+    assert (result.previous, result.current) == ("0001", head_revision())
+    assert result.backup is not None  # existing data is backed up before the change
+    with db.engine.connect() as connection:
+        assert connection.execute(text("SELECT inputs FROM jobs WHERE id='job_1'")).scalar() == "[]"
+        workflow_inputs = connection.execute(text("SELECT inputs FROM workflows")).scalar()
+        assert workflow_inputs == "[]"

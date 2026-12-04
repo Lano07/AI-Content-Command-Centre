@@ -1,0 +1,24 @@
+# Isolated environment for Kokoro-82M text-to-speech (Milestone 2).
+#
+# It is NOT part of the command centre's own environment: ML packages never mix with
+# the control plane. `uv run accc tools install` creates it in tools/kokoro/.venv
+# from the pinned versions in uv.lock, and downloads the model files.
+#
+# Licences (checked 4 December 2026):
+#   kokoro-onnx      MIT      https://github.com/thewh1teagle/kokoro-onnx
+#   onnxruntime      MIT      https://pypi.org/project/onnxruntime/
+#   espeakng-loader  MIT      (bundles the espeak-ng library, GPL-3.0)
+#   phonemizer       GPL-3.0+ https://github.com/bootphon/phonemizer
+#   Kokoro-82M weights: Apache-2.0  https://huggingface.co/hexgrad/Kokoro-82M
+# The GPL parts run only inside this environment on your computer; nothing from them
+# is copied into the project, and the audio they help produce is yours.
+
+[project]
+name = "accc-tool-kokoro"
+version = "0.1.0"
+description = "Kokoro-82M narration for the AI Content Command Centre (runs on the CPU)"
+requires-python = ">=3.12,<3.14"
+dependencies = ["kokoro-onnx==0.6.1"]
+
+[tool.uv]
+package = false

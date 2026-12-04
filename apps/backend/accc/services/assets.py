@@ -19,9 +19,12 @@ def list_assets(
     project_id: str | None = None,
     job_id: str | None = None,
     status: str | None = None,
+    kind: str | None = None,
     limit: int = 200,
 ) -> list[Asset]:
     query = select(Asset).order_by(Asset.created_at.desc(), Asset.id).limit(limit)
+    if kind:
+        query = query.where(Asset.kind == kind)
     if project_id:
         query = query.where(Asset.project_id == project_id)
     if job_id:

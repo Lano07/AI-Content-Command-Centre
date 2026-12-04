@@ -34,16 +34,16 @@ notes = "Runs on this computer with the Python standard library only: no network
 
 [[providers]]
 id = "local-cpu"
-name = "Local CPU worker (FFmpeg, Kokoro, faster-whisper)"
+name = "Local CPU worker (Kokoro narration, FFmpeg rendering)"
 kind = "local"
 execution = "local"
 transport = "http_pull"
 cost_class = "free"
-integration_status = "planned"
-capabilities = ["audio", "editing", "transcription"]
+integration_status = "available"
+capabilities = ["audio", "editing"]
 source = "runs on your own computer; no external service"
 verified_on = 2026-12-04
-notes = "Milestone 2. Each tool runs in its own isolated environment."
+notes = "Milestone 2. Kokoro runs in its own isolated environment (tools/kokoro); FFmpeg is your installed copy. Set up with `uv run accc tools install`, then switch the provider on."
 
 [[providers]]
 id = "kaggle-free"
@@ -145,7 +145,7 @@ commercial_use = "allowed"
 licence_url = "https://huggingface.co/hexgrad/Kokoro-82M"
 source_url = "https://pypi.org/project/kokoro-onnx/"
 verified_on = 2026-12-04
-notes = "Milestone 2, on CPU. espeak-ng (GPL-3.0) is installed separately and used as an external program."
+notes = "Runs on the CPU through kokoro-onnx 0.6.1 in the isolated tools/kokoro environment. Its phonemizer and the bundled espeak-ng library are GPL-3.0; they stay inside that environment. Model files: config/tools.toml."
 
 [[models]]
 id = "faster-whisper"

@@ -16,12 +16,16 @@ Licences
 - ``non_commercial`` and ``conditional``: refused on monetised channels, allowed
   with a warning elsewhere.
 - ``allowed``: fine, but monetised channels also need a recorded verification date.
+- Input files (from earlier jobs) carry the licence of the model that made them, so
+  the same rules apply to them: a non-commercial image cannot reach a monetised
+  channel by being rendered into a video.
 
 Pure functions only: callers pass plain facts, so every rule is unit-tested.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -210,6 +214,21 @@ def check_model_licence(model: ModelFacts | None, channel: ChannelFacts) -> Poli
     return PolicyDecision(tuple(reasons), tuple(warnings))
 
 
+def check_input_licences(models: Sequence[ModelFacts], channel: ChannelFacts) -> PolicyDecision:
+    """The licence rules again, for the models that made a job's input files."""
+    reasons: list[PolicyReason] = []
+    warnings: list[PolicyReason] = []
+    for model in models:
+        decision = check_model_licence(model, channel)
+        reasons += [_as_input(r) for r in decision.reasons]
+        warnings += [_as_input(w) for w in decision.warnings]
+    return PolicyDecision(tuple(reasons), tuple(warnings))
+
+
+def _as_input(reason: PolicyReason) -> PolicyReason:
+    return PolicyReason(f"input_{reason.code}", f"an input file was made with {reason.message}")
+
+
 def evaluate_job(
     provider: ProviderFacts,
     model: ModelFacts | None,
@@ -217,6 +236,11 @@ def evaluate_job(
     *,
     today: date,
     max_age_days: int,
+    input_models: Sequence[ModelFacts] = (),
 ) -> PolicyDecision:
     """The full check run when a job is created, approved and claimed."""
-    return check_provider(provider, today, max_age_days).merge(check_model_licence(model, channel))
+    return (
+        check_provider(provider, today, max_age_days)
+        .merge(check_model_licence(model, channel))
+        .merge(check_input_licences(input_models, channel))
+    )

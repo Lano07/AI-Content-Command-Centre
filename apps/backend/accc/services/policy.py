@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from accc import timeutil
-from accc.database.models import Channel, Job, ModelRecord, Provider
+from accc.database.models import Asset, Channel, Job, ModelRecord, Provider
 from accc.domain.policy import (
     ChannelFacts,
     EnableCheck,
@@ -40,13 +43,35 @@ def channel_facts(channel: Channel) -> ChannelFacts:
     return ChannelFacts(id=channel.id, monetised=channel.monetised)
 
 
+def input_model_facts(session: Session, job: Job) -> list[ModelFacts]:
+    """The models that made the job's input files (from each file's provenance)."""
+    asset_ids = [item["asset_id"] for item in job.inputs or []]
+    if not asset_ids:
+        return []
+    model_ids = set()
+    for asset in session.scalars(select(Asset).where(Asset.id.in_(asset_ids))):
+        model_id = (asset.meta or {}).get("provenance", {}).get("model_id")
+        if model_id:
+            model_ids.add(model_id)
+    facts = []
+    for model_id in sorted(model_ids):
+        model = session.get(ModelRecord, model_id)
+        if model is not None:
+            facts.append(ModelFacts(model.id, model.commercial_use, model.verified_on))
+        else:
+            facts.append(ModelFacts(model_id, "unknown", None))
+    return facts
+
+
 def job_decision(runtime: Runtime, job: Job) -> PolicyDecision:
+    session = Session.object_session(job)
     return evaluate_job(
         provider_facts(job.provider),
         model_facts(job.workflow.model),
         channel_facts(job.project.channel),
         today=timeutil.utcnow().date(),
         max_age_days=runtime.settings.provider_verification_max_age_days,
+        input_models=input_model_facts(session, job) if session is not None else [],
     )
 
 

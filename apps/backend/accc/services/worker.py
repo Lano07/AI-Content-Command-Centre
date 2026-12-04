@@ -150,7 +150,26 @@ def sweep_staging(session: Session, runtime: Runtime) -> int:
 # -- claim -------------------------------------------------------------------------------
 
 
-def _manifest(runtime: Runtime, job: Job, token: str) -> JobManifestOut:
+def _manifest_inputs(session: Session, job: Job) -> list[dict[str, Any]]:
+    inputs = []
+    for item in job.inputs or []:
+        asset = session.get(Asset, item["asset_id"])
+        if asset is None:  # assets are never deleted; this would be a broken database
+            raise NotFound(f"input file '{item['asset_id']}' of job '{job.id}' is missing")
+        inputs.append(
+            {
+                "role": item["role"],
+                "asset_id": asset.id,
+                "filename": asset.filename,
+                "media_type": asset.media_type,
+                "size": asset.size_bytes,
+                "sha256": asset.sha256,
+            }
+        )
+    return inputs
+
+
+def _manifest(session: Session, runtime: Runtime, job: Job, token: str) -> JobManifestOut:
     workflow: Workflow = job.workflow
     return JobManifestOut.model_validate(
         {
@@ -173,7 +192,7 @@ def _manifest(runtime: Runtime, job: Job, token: str) -> JobManifestOut:
                 "engine_config": workflow.engine_config,
             },
             "parameters": job.parameters,
-            "inputs": [],
+            "inputs": _manifest_inputs(session, job),
             "outputs": workflow.outputs,
             "limits": workflow.limits,
         }
@@ -258,7 +277,7 @@ def claim(session: Session, runtime: Runtime, request: ClaimRequest) -> JobManif
             {"attempt": job.attempt},
         )
         touch_worker(session, request.worker_id, now, current_job_id=job.id)
-        return _manifest(runtime, job, token)
+        return _manifest(session, runtime, job, token)
     return None
 
 
@@ -301,6 +320,33 @@ def _advance_to(session: Session, job: Job, target: JobStatus, worker: actors.Ac
             worker,
             "running" if nxt == JobStatus.RUNNING else "uploading results",
         )
+
+
+# -- input files ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class InputFile:
+    path: Path
+    media_type: str
+    sha256: str
+
+
+def input_file(
+    session: Session, runtime: Runtime, job_id: str, lease_token: str | None, asset_id: str
+) -> InputFile:
+    """An input file of a leased job, for its worker to download."""
+    job = _job_for_lease(session, job_id, lease_token)
+    _require_live_lease(job, timeutil.utcnow())
+    if not any(item["asset_id"] == asset_id for item in job.inputs or []):
+        raise NotFound(f"file '{asset_id}' is not an input of job '{job_id}'")
+    asset = session.get(Asset, asset_id)
+    if asset is None:
+        raise NotFound(f"file '{asset_id}' not found")
+    path = storage.resolve_media(runtime.settings, asset.stored_path)
+    if not path.is_file():
+        raise NotFound(f"file '{asset_id}' is missing from the media folder")
+    return InputFile(path=path, media_type=asset.media_type, sha256=asset.sha256)
 
 
 # -- heartbeat ------------------------------------------------------------------------------
