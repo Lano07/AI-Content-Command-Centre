@@ -58,8 +58,16 @@ export const api = {
   },
 
   assets: {
-    list: (params: { project_id?: string; job_id?: string } = {}, o: Signal = {}) =>
-      request<T.AssetOut[]>("GET", `/assets${query(params)}`, undefined, o),
+    list: (
+      params: {
+        project_id?: string;
+        job_id?: string;
+        status?: T.AssetStatus;
+        kind?: T.AssetKind;
+        limit?: number;
+      } = {},
+      o: Signal = {},
+    ) => request<T.AssetOut[]>("GET", `/assets${query(params)}`, undefined, o),
   },
 
   providers: {

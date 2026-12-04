@@ -22,6 +22,7 @@ import { OverviewPage } from "./pages/OverviewPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ProvidersPage } from "./pages/ProvidersPage";
+import { VideosPage } from "./pages/VideosPage";
 
 type SessionState =
   | { state: "checking" }
@@ -34,6 +35,7 @@ const NAV: { to: string; label: string; pages: Route["page"][] }[] = [
   { to: "/approvals", label: "Approvals", pages: ["approvals"] },
   { to: "/jobs", label: "Jobs", pages: ["jobs", "job"] },
   { to: "/projects", label: "Projects", pages: ["projects", "project"] },
+  { to: "/videos", label: "Videos", pages: ["videos"] },
   { to: "/channels", label: "Channels", pages: ["channels"] },
   { to: "/providers", label: "Providers", pages: ["providers"] },
   { to: "/audit", label: "Audit log", pages: ["audit"] },
@@ -48,6 +50,7 @@ const TITLES: Record<Route["page"], string> = {
   project: "Project",
   channels: "Channels",
   providers: "Providers",
+  videos: "Videos",
   audit: "Audit log",
   not_found: "Not found",
 };
@@ -70,6 +73,8 @@ function Page({ route, status }: { route: Route; status: Resource<SystemStatusOu
       return <ChannelsPage />;
     case "providers":
       return <ProvidersPage />;
+    case "videos":
+      return <VideosPage />;
     case "audit":
       return <AuditPage />;
     case "not_found":

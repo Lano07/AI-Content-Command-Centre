@@ -2,6 +2,7 @@ import { type FormEvent, useMemo, useState } from "react";
 import { api } from "../api/endpoints";
 import type { JobOut, ProjectDetailOut, ProviderOut, WorkflowOut } from "../api/types.gen";
 import { AssetPreview } from "../components/AssetPreview";
+import { InputPicker } from "../components/InputPicker";
 import { JobTable } from "../components/JobTable";
 import { ParameterForm } from "../components/ParameterForm";
 import {
@@ -16,6 +17,7 @@ import {
   Section,
 } from "../components/ui";
 import { formatDateTime, label, sentence, timeAgo } from "../lib/format";
+import { buildInputs, initialSelection, type InputSelection } from "../lib/inputs";
 import { Link } from "../lib/router";
 import { jobPath } from "../lib/routes";
 import { buildParameters, fieldsFromSchema, initialValues } from "../lib/schemaForm";
@@ -50,11 +52,17 @@ function NewJobForm({
   providers: ProviderOut[];
   onCreated: () => void;
 }) {
-  const active = workflows.filter((w) => w.status === "active");
+  // Steps that make material (images, narration) first; steps that combine it (render) after.
+  const active = workflows
+    .filter((w) => w.status === "active")
+    .sort((a, b) => Number(a.inputs.length > 0) - Number(b.inputs.length > 0) || a.name.localeCompare(b.name));
   const [workflowId, setWorkflowId] = useState(active[0]?.id ?? "");
   const workflow = active.find((w) => w.id === workflowId) ?? active[0];
   const fields = useMemo(() => fieldsFromSchema(workflow?.parameters_schema), [workflow]);
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(fields));
+  const [selection, setSelection] = useState<InputSelection>(() =>
+    initialSelection(workflow?.inputs ?? [], project.assets),
+  );
   const [providerId, setProviderId] = useState("");
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState("0");
@@ -71,6 +79,7 @@ function NewJobForm({
     const next = active.find((w) => w.id === id);
     setWorkflowId(id);
     setValues(initialValues(fieldsFromSchema(next?.parameters_schema)));
+    setSelection(initialSelection(next?.inputs ?? [], project.assets));
     setProblems([]);
   }
 
@@ -78,8 +87,10 @@ function NewJobForm({
     event.preventDefault();
     if (!workflow) return;
     const built = buildParameters(fields, values);
-    setProblems(built.problems);
-    if (built.problems.length > 0) return;
+    const chosen = buildInputs(workflow.inputs, selection);
+    const found = [...chosen.problems, ...built.problems];
+    setProblems(found);
+    if (found.length > 0) return;
     setBusy(true);
     setError(null);
     setCreated(null);
@@ -91,6 +102,7 @@ function NewJobForm({
         parameters: built.parameters,
         title: title.trim(),
         priority: Number(priority) || 0,
+        inputs: chosen.inputs,
       });
       setCreated(job);
       onCreated();
@@ -142,6 +154,18 @@ function NewJobForm({
           <small className="hint">Higher runs first (-10 to 10).</small>
         </div>
       </div>
+      {workflow.inputs.length > 0 ? (
+        <>
+          <h3>Input files</h3>
+          <InputPicker
+            rules={workflow.inputs}
+            assets={project.assets}
+            selection={selection}
+            titles={Object.fromEntries(project.jobs.map((job) => [job.id, job.title]))}
+            onChange={(role, ids) => setSelection((previous) => ({ ...previous, [role]: ids }))}
+          />
+        </>
+      ) : null}
       <h3>Parameters</h3>
       <ParameterForm
         fields={fields}

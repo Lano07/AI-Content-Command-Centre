@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { AssetOut } from "../api/types.gen";
 import { formatBytes } from "../lib/format";
+import { ReportPreview } from "./ReportPreview";
 import { Badge } from "./ui";
 
 const TEXT_LIMIT = 4000;
@@ -43,7 +44,10 @@ export function AssetPreview({ asset }: { asset: PreviewAsset }) {
   } else if (type.startsWith("audio/")) {
     body = <audio controls preload="none" src={url} aria-label={`Audio ${asset.filename}`} />;
   } else if (type.startsWith("video/")) {
-    body = <video controls preload="none" src={url} aria-label={`Video ${asset.filename}`} />;
+    // "#t=0.1" makes browsers show a frame before playing instead of a black box.
+    body = <video controls preload="metadata" src={`${url}#t=0.1`} aria-label={`Video ${asset.filename}`} />;
+  } else if (asset.role === "report" && type === "application/json") {
+    body = <ReportPreview url={url} />;
   } else {
     body = <TextPreview url={url} />;
   }
