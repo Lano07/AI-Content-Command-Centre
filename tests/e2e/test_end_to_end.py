@@ -666,3 +666,14 @@ def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: 
     assert done["stage"] == "done", done
     final = centre.cli_json("projects", "show", project["id"])
     assert final["status"] == "approved" and final["requests"][0]["status"] == "done"
+
+    # Publishing (Milestone 6): the agent can see YouTube's state, and an upload to a channel
+    # that is not connected is refused in plain words. Connecting is the operator's.
+    youtube = centre.cli_json("youtube", "status")
+    assert youtube["configured"] is False and youtube["accounts"] == []
+    refused = centre.cli(
+        "uploads", "prepare", "--asset", video_id, "--title", "Snow fox", "--tag", "fox"
+    )
+    assert refused.returncode == 1, refused.stdout + refused.stderr
+    assert "connect the channel" in refused.stdout + refused.stderr
+    assert centre.cli_json("uploads", "list", "--project", project["id"]) == []

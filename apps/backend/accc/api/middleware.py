@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import parse_qs
 
 Scope = dict[str, Any]
 Receive = Any
@@ -113,3 +114,27 @@ async def _reject(send: Send, status: int, body: bytes) -> None:
         }
     )
     await send({"type": "http.response.body", "body": body})
+
+
+GOOGLE_CALLBACK_PATH = "/api/youtube/callback"
+
+
+class GoogleRedirectMiddleware:
+    """Route Google's sign-in answer to the API (ADR-031).
+
+    Google sends the browser back to ``http://127.0.0.1:<port>``, the loopback form it
+    documents for desktop apps, so the answer arrives at ``/`` with ``state`` and ``code``
+    (or ``error``) in the query. Only that combination goes to the callback; everything
+    else at ``/`` is the dashboard as usual.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path") == "/" and scope.get("method") == "GET":
+            query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+            if "state" in query and ("code" in query or "error" in query):
+                path = GOOGLE_CALLBACK_PATH
+                scope = {**scope, "path": path, "raw_path": path.encode("ascii")}
+        await self.app(scope, receive, send)

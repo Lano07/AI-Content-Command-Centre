@@ -195,3 +195,21 @@ class LibraryKind(StrEnum):
 class LibraryStatus(StrEnum):
     ACTIVE = "active"
     RETIRED = "retired"  # kept for the record; no longer offered for new videos
+
+
+# -- publishing (Milestone 6) ---------------------------------------------------------
+
+
+class YouTubeAccountStatus(StrEnum):
+    CONNECTED = "connected"
+    RECONNECT_NEEDED = "reconnect_needed"  # Google refused the sign-in; connect again
+
+
+class UploadStatus(StrEnum):
+    AWAITING_APPROVAL = "awaiting_approval"
+    QUEUED = "queued"  # approved; starts at the next free moment (or at next_attempt_at)
+    UPLOADING = "uploading"
+    UPLOADED = "uploaded"  # on YouTube as a private video
+    FAILED = "failed"  # gave up; the message says why, and the operator may retry
+    REJECTED = "rejected"  # the operator said no
+    CANCELLED = "cancelled"

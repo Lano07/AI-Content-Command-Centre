@@ -102,6 +102,8 @@ def make_settings(home: Path) -> Callable[..., Settings]:
             # The background sweep would race with tests that move the clock; tests
             # trigger lease expiry explicitly instead (claim or run_maintenance).
             "lease_sweep_seconds": 600,
+            # Likewise, tests run queued YouTube uploads themselves (run_uploads).
+            "upload_poll_seconds": 600,
         }
         values.update(overrides)
         return load_settings(**values)
@@ -214,6 +216,9 @@ class RoleClient:
 
     def patch(self, path: str, **kwargs: Any) -> Any:
         return self.request("PATCH", path, **kwargs)
+
+    def delete(self, path: str, **kwargs: Any) -> Any:
+        return self.request("DELETE", path, **kwargs)
 
 
 def role_clients(client: TestClient) -> dict[str, RoleClient]:
