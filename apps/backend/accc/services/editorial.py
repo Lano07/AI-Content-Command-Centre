@@ -18,7 +18,7 @@ from accc import timeutil
 from accc.database.models import Asset, EditorialReview, Job, Project, Script, Storyboard
 from accc.domain.actors import Actor
 from accc.domain.approvals import can_decide
-from accc.domain.enums import AssetStatus, DraftStatus
+from accc.domain.enums import AssetStatus, Audience, DraftStatus
 from accc.ids import new_id
 from accc.schemas.pipeline import ChecklistItemOut, EditorialOut, EditorialUpdate, QualityReport
 from accc.services import audit
@@ -33,10 +33,35 @@ MUSIC_REUSE_LIMIT = 3
 MANUAL_ITEMS: tuple[tuple[str, str], ...] = (
     ("facts_checked", "The facts in the script match their sources"),
     ("original_value", "It adds something new: not a near-copy of earlier videos"),
-    ("rights_cleared", "No third-party material without rights: pictures, music, logos, people"),
+    (
+        "rights_cleared",
+        "No third-party material without rights: pictures, music, logos, characters, people",
+    ),
     ("not_misleading", "The title, the opening and the pictures match what the video delivers"),
     ("audience_fit", "Suitable for the channel's audience"),
 )
+
+
+#: Also confirmed by hand when the channel's audience is made for kids (Milestone 5): from
+#: YouTube's quality principles for kids and family content and its child safety policy
+#: (checked 5 Dec 2026; docs/decisions.md, ADR-036).
+KIDS_ITEMS: tuple[tuple[str, str], ...] = (
+    ("kids_safe", "Nothing frightening, violent or unsafe that a child could copy"),
+    ("kids_no_promotion", "No products, brands, or calls to buy, subscribe or comment"),
+    ("kids_kind", "Kind characters: no bullying, meanness or disrespect played for laughs"),
+    ("kids_clear", "Easy to follow: a clear beginning, middle and end, clear voices, simple words"),
+    (
+        "kids_honest",
+        "Honest title and pictures: nothing sensational, bizarre or falsely educational",
+    ),
+)
+
+
+def manual_items(session: Session, asset: Asset) -> tuple[tuple[str, str], ...]:
+    """What the operator confirms for this video: kids channels have more to confirm."""
+    project = session.get(Project, asset.project_id)
+    kids = project is not None and project.channel.audience == Audience.MADE_FOR_KIDS
+    return MANUAL_ITEMS + KIDS_ITEMS if kids else MANUAL_ITEMS
 
 
 def _video(session: Session, asset_id: str) -> Asset:
@@ -194,7 +219,7 @@ def checklist(session: Session, asset_id: str) -> EditorialOut:
     review = _review(session, asset)
     answers: dict[str, Any] = review.answers if review else {}
     items = _automatic_items(session, asset)
-    for key, label in MANUAL_ITEMS:
+    for key, label in manual_items(session, asset):
         answer = answers.get(key) or {}
         ticked = bool(answer.get("checked"))
         items.append(
@@ -242,7 +267,7 @@ def update(session: Session, actor: Actor, asset_id: str, data: EditorialUpdate)
     asset = _video(session, asset_id)
     if asset.status != AssetStatus.PENDING_REVIEW:
         raise Conflict(f"the video is already {asset.status}; its checklist is closed")
-    known = {key for key, _ in MANUAL_ITEMS}
+    known = {key for key, _ in manual_items(session, asset)}
     unknown = sorted(set(data.answers) - known)
     if unknown:
         raise Invalid(f"unknown checklist items: {', '.join(unknown)}", code="unknown_items")

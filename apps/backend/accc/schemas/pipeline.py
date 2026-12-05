@@ -130,12 +130,31 @@ SceneMotion = Literal[
 ]
 
 
+CastPosition = Literal["left", "centre", "right"]
+Entrance = Literal["none", "slide", "pop"]
+
+
+class CastIn(Schema):
+    """A character on screen in a scene (Milestone 5)."""
+
+    character_id: str = Field(min_length=1, max_length=40)
+    pose: str = Field(min_length=1, max_length=40)
+    position: CastPosition = "centre"
+    enter: Entrance = "none"
+    scale: float = Field(default=1.0, ge=0.4, le=1.6)
+    flip: bool = False
+
+
 class SceneIn(Schema):
     narration: str = Field(min_length=1, max_length=2000)
     visual: str = Field(min_length=1, max_length=400)
     notes: str = Field(default="", max_length=500)
     #: The camera move while this scene is on screen ("auto": the next in turn).
     motion: SceneMotion = "auto"
+    #: Episodes (Milestone 5): who says this scene's words (a character id; none: the
+    #: narrator), and who stands on screen. The visual then describes the empty setting.
+    speaker: str | None = Field(default=None, max_length=40)
+    cast: list[CastIn] = Field(default_factory=list, max_length=3)
 
 
 class StoryboardCreate(Schema):
@@ -146,12 +165,26 @@ class StoryboardCreate(Schema):
     notes: str = Field(default="", max_length=5000)
 
 
+class CastOut(Out):
+    character_id: str
+    character: str
+    version: int
+    pose: str
+    position: str
+    enter: str
+    scale: float
+    flip: bool
+
+
 class SceneOut(Out):
     narration: str
     visual: str
     notes: str
     words: int
     motion: str = "auto"
+    speaker: str | None = None
+    speaker_name: str | None = None
+    cast: list[CastOut] = []
 
 
 class StoryboardOut(Out):

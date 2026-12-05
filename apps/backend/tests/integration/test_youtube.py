@@ -21,8 +21,6 @@ from accc.services import uploads
 from accc.services.tokens import MemoryStore, token_key
 from accc.services.youtube import Google, GoogleEndpoints
 
-MANUAL = ["facts_checked", "original_value", "rights_cleared", "not_misleading", "audience_fit"]
-
 
 @pytest.fixture
 def google() -> FakeGoogle:
@@ -62,12 +60,18 @@ def connect(flow: Flow, google: FakeGoogle, channel_id: str) -> str:
     return landed.headers["location"]  # type: ignore[no-any-return]
 
 
-def approved_video(flow: Flow, synthetic: bool = True, music: bool = False) -> dict[str, Any]:
+def approved_video(
+    flow: Flow, synthetic: bool = True, music: bool = False, kids: bool = False
+) -> dict[str, Any]:
     """A finished video, its checklist complete, approved by the operator."""
     made = finished_video(flow, music=music)
     video = made["video"]
+    if kids:  # a kids channel: the checklist has more to confirm
+        channel = made["project"]["channel_id"]
+        flow.operator.patch(f"/api/channels/{channel}", json={"audience": "made_for_kids"})
     url = f"/api/assets/{video['id']}/editorial"
-    answers = {"answers": dict.fromkeys(MANUAL, True), "synthetic_media": synthetic}
+    keys = [i["key"] for i in flow.agent.get(url).json()["items"] if i["kind"] == "manual"]
+    answers = {"answers": dict.fromkeys(keys, True), "synthetic_media": synthetic}
     assert flow.operator.put(url, json=answers).json()["complete"]
     pending = flow.operator.get("/api/approvals", params={"status": "pending"}).json()
     flow.approve(next(a["id"] for a in pending if a["action"] == "accept_result"))
@@ -253,8 +257,7 @@ def test_an_approved_video_goes_up_privately_after_the_operators_approval(
 def test_a_made_for_kids_channel_and_the_ai_label_reach_youtube(
     yt: Flow, google: FakeGoogle
 ) -> None:
-    made = approved_video(yt, synthetic=False)
-    yt.operator.patch(f"/api/channels/{made['channel_id']}", json={"audience": "made_for_kids"})
+    made = approved_video(yt, synthetic=False, kids=True)
     connect(yt, google, made["channel_id"])
     upload = prepare(yt, made["video"]["id"]).json()
     assert upload["made_for_kids"] is True and upload["synthetic_media"] is False

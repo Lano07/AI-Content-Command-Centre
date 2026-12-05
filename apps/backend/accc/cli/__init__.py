@@ -13,7 +13,7 @@ from __future__ import annotations
 import typer
 
 from accc import __version__
-from accc.cli import admin, agent, pipeline, publishing, tools
+from accc.cli import admin, agent, characters, pipeline, publishing, tools
 
 app = typer.Typer(
     name="accc",
@@ -47,6 +47,7 @@ app.add_typer(pipeline.reviews_app, name="reviews")
 app.add_typer(pipeline.library_app, name="library")
 app.add_typer(publishing.uploads_app, name="uploads")
 app.add_typer(publishing.youtube_app, name="youtube")
+app.add_typer(characters.characters_app, name="characters")
 
 
 @app.command()

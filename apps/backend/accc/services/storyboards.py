@@ -24,7 +24,7 @@ from accc.domain.writing import (
 )
 from accc.ids import new_id
 from accc.schemas.pipeline import StoryboardCreate
-from accc.services import audit, drafts
+from accc.services import audit, characters, drafts
 from accc.services.errors import Conflict, Invalid, NotFound
 from accc.services.projects import get_project
 from accc.services.runtime import Runtime
@@ -58,7 +58,9 @@ def current_storyboard(session: Session, project_id: str) -> Storyboard | None:
     return found if isinstance(found, Storyboard) else None
 
 
-def _findings(data: StoryboardCreate, counts: list[int], speed: float) -> list[Finding]:
+def _findings(
+    data: StoryboardCreate, counts: list[int], speed: float, *, episode: bool = False
+) -> list[Finding]:
     findings: list[Finding] = []
     visuals = [" ".join(scene.visual.lower().split()) for scene in data.scenes]
     repeated = [str(i + 1) for i, visual in enumerate(visuals) if visuals.count(visual) > 1]
@@ -86,7 +88,7 @@ def _findings(data: StoryboardCreate, counts: list[int], speed: float) -> list[F
     long = [
         str(i + 1)
         for i, count in enumerate(counts)
-        if estimate_seconds(count, speed) > LONGEST_SCENE_SECONDS
+        if estimate_seconds(count, speed) > LONGEST_SCENE_SECONDS and not episode
     ]
     if long:
         findings.append(
@@ -138,7 +140,9 @@ def create_storyboard(
         )
     counts = scene_word_counts(narrations)
     speed = profile_number(project.channel.profile or {}, "speed", 1.0)
-    findings = _findings(data, counts, speed)
+    cast = characters.resolve_cast(session, project, data.scenes)
+    episode = any(entry["speaker"] or entry["cast"] for entry in cast)
+    findings = _findings(data, counts, speed, episode=episode)
 
     version = drafts.next_version(session, Storyboard, project.id)
     replaced = drafts.supersede_pending(session, Storyboard, project.id, f"storyboard v{version}")
@@ -149,8 +153,9 @@ def create_storyboard(
             "notes": scene.notes,
             "words": n,
             "motion": scene.motion,
+            **entry,
         }
-        for scene, n in zip(data.scenes, counts, strict=True)
+        for scene, n, entry in zip(data.scenes, counts, cast, strict=True)
     ]
     storyboard = Storyboard(
         id=new_id("sbd"),

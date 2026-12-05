@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from accc.database.models import Asset, Job, Production, Script, Storyboard
+from accc.database.models import Asset, Job, Production, Project, Script, Storyboard
 from accc.domain.actors import Actor
 from accc.domain.enums import (
     AssetStatus,
@@ -25,6 +25,7 @@ from accc.domain.enums import (
     JobStatus,
     ProductionStatus,
 )
+from accc.domain.voices import DEFAULT_VOICE
 from accc.domain.writing import SCENES_PER_IMAGE_JOB, chunks
 from accc.ids import new_id
 from accc.schemas.core import JobCreate, JobInputIn
@@ -36,7 +37,7 @@ from accc.schemas.pipeline import (
     TakeChoices,
     TakeOut,
 )
-from accc.services import audit
+from accc.services import audit, characters
 from accc.services.errors import Conflict, Invalid, NotFound
 from accc.services.jobs import create_job
 from accc.services.projects import get_project
@@ -50,6 +51,12 @@ IMAGE_WORKFLOWS = {
     ImageSource.PLACEHOLDER: "mock.placeholder-image",
 }
 RENDER_WORKFLOW = "editing.vertical-short"
+#: Milestone 5: characters over backgrounds (when a storyboard puts a cast on screen).
+EPISODE_WORKFLOW = "editing.animated-episode"
+#: Added to a background's picture when characters will stand on it.
+EMPTY_SETTING = "empty setting with no people or characters"
+#: The longest animated episode the renderer allows.
+LONGEST_EPISODE_SECONDS = 1200
 #: Render v3 style settings a channel profile (or a render request) may set.
 STYLE_KEYS = (
     "caption_style",
@@ -159,6 +166,10 @@ def produce(
     source = _image_source(data.images, profile)
     music = _music_asset(session, project.id, data.music_asset_id)
 
+    scenes = storyboard.scenes
+    dialogue = any(scene.get("speaker") for scene in scenes)
+    animated = any(scene.get("cast") for scene in scenes)
+    aspect = "landscape" if animated and profile.get("aspect") != "vertical" else "vertical"
     narration: dict[str, Any] = {"text": script.body}
     voice = data.voice or profile.get("voice")
     if isinstance(voice, str) and voice:
@@ -166,6 +177,9 @@ def produce(
     speed = data.speed or profile_number(profile, "speed", 0)
     if speed:
         narration["speed"] = speed
+    if dialogue:
+        # Each scene's words in its speaker's voice; the narrator speaks the rest.
+        narration = {"lines": _dialogue_lines(session, scenes, narration)}
     narration_job = create_job(
         session,
         runtime,
@@ -178,7 +192,6 @@ def produce(
         ),
     )
 
-    scenes = storyboard.scenes
     image_jobs: list[Job] = []
     job_scenes: list[list[int]] = []
     if source == ImageSource.SDXL:
@@ -189,7 +202,9 @@ def produce(
         for index, group in enumerate(chunks(scenes, SCENES_PER_IMAGE_JOB)):
             first = index * SCENES_PER_IMAGE_JOB + 1
             job_scenes.append(list(range(first, first + len(group))))
-            parameters: dict[str, Any] = {"scenes": [scene["visual"] for scene in group]}
+            parameters: dict[str, Any] = {"scenes": [_background(scene) for scene in group]}
+            if aspect == "landscape":
+                parameters["size"] = "1344x768"
             if isinstance(style, str) and style:
                 parameters["style"] = style
             if isinstance(negative, str) and negative:
@@ -223,7 +238,11 @@ def produce(
                         project_id=project.id,
                         workflow_id=IMAGE_WORKFLOWS[source],
                         title=f"Scene {number} (placeholder)",
-                        parameters={"prompt": scene["visual"], "width": 1080, "height": 1920},
+                        parameters={
+                            "prompt": _background(scene),
+                            "width": 1920 if aspect == "landscape" else 1080,
+                            "height": 1080 if aspect == "landscape" else 1920,
+                        },
                     ),
                 )
             )
@@ -244,6 +263,11 @@ def produce(
             # Which storyboard scenes each image job draws, and the take chosen per scene.
             "job_scenes": job_scenes,
             "choices": {},
+            # Milestone 5: dialogue, characters on screen, and their pictures in this project.
+            "dialogue": dialogue,
+            "animated": animated,
+            "aspect": aspect,
+            "cast": _cast_pictures(session, runtime, actor, project, scenes) if animated else {},
         },
         narration_job_id=narration_job.id,
         image_job_ids=[job.id for job in image_jobs],
@@ -264,6 +288,79 @@ def produce(
         },
     )
     return production
+
+
+def _dialogue_lines(
+    session: Session, scenes: list[dict[str, Any]], narrator: dict[str, Any]
+) -> list[dict[str, Any]]:
+    lines = []
+    for scene in scenes:
+        line: dict[str, Any] = {"text": scene["narration"]}
+        if scene.get("speaker"):
+            version = characters.version_by_number(
+                session, scene["speaker"], int(scene["speaker_version"])
+            )
+            line["voice"] = (version.voice or {}).get("voice", DEFAULT_VOICE)
+            line["speed"] = (version.voice or {}).get("speed", 1.0)
+        else:
+            line["voice"] = narrator.get("voice", DEFAULT_VOICE)
+            if narrator.get("speed"):
+                line["speed"] = narrator["speed"]
+        lines.append(line)
+    return lines
+
+
+def _background(scene: dict[str, Any]) -> str:
+    """A scene's picture; where characters will stand on it, an empty setting."""
+    visual = str(scene["visual"])
+    return f"{visual}, {EMPTY_SETTING}" if scene.get("cast") else visual
+
+
+def _cast_pictures(
+    session: Session, runtime: Runtime, actor: Actor, project: Project, scenes: list[dict[str, Any]]
+) -> dict[str, dict[str, str]]:
+    """Copy each character version's cut-outs into the project: {"chr_..:1": {pose: asset id}}."""
+    pictures: dict[str, dict[str, str]] = {}
+    for scene in scenes:
+        for member in scene.get("cast") or []:
+            key = f"{member['character_id']}:{member['version']}"
+            if key in pictures:
+                continue
+            version = characters.version_by_number(
+                session, member["character_id"], int(member["version"])
+            )
+            copied = characters.cast_into_project(
+                session, runtime.settings, actor, project, version
+            )
+            pictures[key] = {pose: asset.id for pose, asset in copied.items()}
+    return pictures
+
+
+def _scene_cast(
+    production: Production, storyboard: Storyboard
+) -> tuple[list[list[dict[str, Any]]], list[str]]:
+    """The render's ``scene_cast`` and its character pictures, in order of first appearance."""
+    pictures = production.settings.get("cast") or {}
+    order: list[str] = []
+    scene_cast: list[list[dict[str, Any]]] = []
+    for scene in storyboard.scenes:
+        entries = []
+        for member in scene.get("cast") or []:
+            asset_id = pictures[f"{member['character_id']}:{member['version']}"][member["pose"]]
+            if asset_id not in order:
+                order.append(asset_id)
+            entries.append(
+                {
+                    "character": order.index(asset_id),
+                    "position": member["position"],
+                    "enter": member["enter"],
+                    "speaking": scene.get("speaker") == member["character_id"],
+                    "scale": member["scale"],
+                    "flip": member["flip"],
+                }
+            )
+        scene_cast.append(entries)
+    return scene_cast, order
 
 
 # -- render ----------------------------------------------------------------------------------
@@ -323,7 +420,13 @@ def render(
             raise Conflict(f"scene {scene} has no approved image", code="not_ready")
         images.append(picked)
 
-    inputs = [JobInputIn(role="images", asset_id=image.id) for image in images]
+    animated = bool(production.settings.get("animated"))
+    picture_role = "backgrounds" if animated else "images"
+    inputs = [JobInputIn(role=picture_role, asset_id=image.id) for image in images]
+    scene_cast: list[list[dict[str, Any]]] = []
+    if animated:
+        scene_cast, pictures = _scene_cast(production, storyboard)
+        inputs += [JobInputIn(role="characters", asset_id=asset_id) for asset_id in pictures]
     inputs += [
         JobInputIn(role=role, asset_id=by_role[role].id) for role in ("narration", "timings")
     ]
@@ -336,10 +439,14 @@ def render(
 
     profile = project.channel.profile or {}
     seconds = float(by_role["narration"].meta.get("duration_seconds") or 0)
+    longest = LONGEST_EPISODE_SECONDS if animated else LONGEST_VIDEO_SECONDS
     parameters: dict[str, Any] = {
         "scene_words": [int(scene["words"]) for scene in storyboard.scenes],
-        "max_duration_seconds": min(LONGEST_VIDEO_SECONDS, max(5, math.ceil(seconds + 2))),
+        "max_duration_seconds": min(longest, max(5, math.ceil(seconds + 2))),
     }
+    if animated:
+        parameters["scene_cast"] = scene_cast
+        parameters["aspect"] = production.settings.get("aspect", "landscape")
     motion = data.motion or profile.get("motion")
     if motion in ("ken_burns", "still"):
         parameters["motion"] = motion
@@ -361,8 +468,8 @@ def render(
         actor,
         JobCreate(
             project_id=project.id,
-            workflow_id=RENDER_WORKFLOW,
-            title=f"Video (storyboard v{storyboard.version})",
+            workflow_id=EPISODE_WORKFLOW if animated else RENDER_WORKFLOW,
+            title=f"{'Episode' if animated else 'Video'} (storyboard v{storyboard.version})",
             parameters=parameters,
             inputs=inputs,
         ),

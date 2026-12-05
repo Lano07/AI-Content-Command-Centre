@@ -25,6 +25,7 @@ from accc.domain.enums import (
 from accc.schemas.core import ApprovalDecision
 from accc.services import audit, editorial, studio
 from accc.services.approvals import get_approval
+from accc.services.characters import decide_character
 from accc.services.errors import Conflict, Forbidden, PolicyDenied
 from accc.services.jobs import block_by_policy, transition
 from accc.services.policy import enable_check, job_decision
@@ -127,6 +128,7 @@ HANDLERS: dict[str, Handler] = {
     ApprovalAction.APPROVE_SCRIPT: decide_script,
     ApprovalAction.APPROVE_STORYBOARD: decide_storyboard,
     ApprovalAction.UPLOAD_PRIVATE: decide_upload,
+    ApprovalAction.APPROVE_CHARACTER: decide_character,
 }
 
 

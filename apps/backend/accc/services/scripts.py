@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from accc.database.models import Approval, Project, Script
 from accc.domain.actors import Actor
-from accc.domain.enums import ApprovalAction, CheckSeverity, DraftStatus
+from accc.domain.enums import ApprovalAction, CheckSeverity, DraftStatus, ProjectFormat
 from accc.domain.originality import EarlierScript, Finding, check_originality
 from accc.domain.writing import estimate_seconds, spoken_words
 from accc.ids import new_id
@@ -92,8 +92,8 @@ def _earlier_scripts(session: Session, project: Project) -> list[EarlierScript]:
     ]
 
 
-def length_findings(seconds: float, target: float) -> list[Finding]:
-    if seconds > LONGEST_SHORT_SECONDS:
+def length_findings(seconds: float, target: float, *, short: bool = True) -> list[Finding]:
+    if short and seconds > LONGEST_SHORT_SECONDS:
         return [
             Finding(
                 "too_long",
@@ -143,7 +143,9 @@ def create_script(
         data.title, data.body, project.channel_id, _earlier_scripts(session, project)
     )
     findings += length_findings(
-        seconds, profile_number(profile, "max_seconds", DEFAULT_TARGET_SECONDS)
+        seconds,
+        profile_number(profile, "max_seconds", DEFAULT_TARGET_SECONDS),
+        short=project.format != ProjectFormat.EPISODE,  # episodes may run longer (Milestone 5)
     )
     unsourced = sum(1 for claim in data.claims if not claim.source_ids)
     if unsourced:

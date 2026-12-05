@@ -677,3 +677,15 @@ def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: 
     assert refused.returncode == 1, refused.stdout + refused.stderr
     assert "connect the channel" in refused.stdout + refused.stderr
     assert centre.cli_json("uploads", "list", "--project", project["id"]) == []
+
+    # Characters (Milestone 5): the agent creates one through the CLI and sees it listed.
+    channel_id = project["channel_id"]
+    pip = centre.cli_json(
+        "characters", "create", "--channel", channel_id, "--name", "Pip",
+        "--description", "a small round blue robot with a yellow antenna",
+    )  # fmt: skip
+    assert pip["name"] == "Pip" and pip["current_version"] is None
+    listed = centre.cli_json("characters", "list", "--channel", channel_id)
+    assert [c["id"] for c in listed] == [pip["id"]]
+    shown = centre.cli("characters", "show", pip["id"])
+    assert shown.returncode == 0 and "approved version: none yet" in shown.stdout
