@@ -11,6 +11,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from accc_worker.animate import (
+    CastError,
+    CastUse,
+    episode_filtergraph,
+    parse_cast,
+    segment_lengths,
+    segment_starts,
+    speech_intervals,
+)
 from accc_worker.context import JobContext
 from accc_worker.errors import FatalJobError
 from accc_worker.narration import Timed, parse_srt
@@ -26,6 +35,7 @@ from accc_worker.render import (
     RenderSettings,
     ass_captions,
     build_filtergraph,
+    caption_filter,
     caption_words,
     font_family,
     layout_captions,
@@ -258,6 +268,30 @@ def _style(
 
 
 def vertical_short(ctx: JobContext) -> list[ProducedFile]:
+    """``editing.vertical-short``: pictures, narration and captions into a checked Short."""
+    return _render(ctx, episode=False)
+
+
+def animated_episode(ctx: JobContext) -> list[ProducedFile]:
+    """``editing.animated-episode`` (Milestone 5): characters over backgrounds, animated."""
+    return _render(ctx, episode=True)
+
+
+def _scene_words(
+    settings: RenderSettings, words: list[Timed], cuts: list[float], total: float
+) -> list[list[Timed]]:
+    """The words of each scene: by the job's word counts, else by time."""
+    if settings.scene_words and sum(settings.scene_words) == len(words):
+        grouped, start = [], 0
+        for count in settings.scene_words:
+            grouped.append(words[start : start + count])
+            start += count
+        return grouped
+    ends = [*cuts[1:], total]
+    return [[w for w in words if a <= w.start < b] for a, b in zip(cuts, ends, strict=True)]
+
+
+def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
     settings = RenderSettings.from_params(ctx.params)
     tools = ctx.tools
     if not tools.ffmpeg or not tools.ffprobe:
@@ -271,7 +305,8 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
         raise FatalJobError(
             f"this FFmpeg build lacks {', '.join(info.missing)}", code="tool_missing"
         )
-    images = ctx.inputs.get("images", [])
+    images = ctx.inputs.get("backgrounds" if episode else "images", [])
+    pictures = ctx.inputs.get("characters", []) if episode else []
     narration = (ctx.inputs.get("narration") or [None])[0]
     captions = (ctx.inputs.get("captions") or [None])[0]
     timings = (ctx.inputs.get("timings") or [None])[0]
@@ -280,6 +315,12 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
         raise FatalJobError(
             "a render needs at least one image and the narration", code="missing_inputs"
         )
+    uses: list[CastUse] = []
+    if episode:
+        try:
+            uses = parse_cast(ctx.params.get("scene_cast") or [], len(images), len(pictures))
+        except (CastError, KeyError, TypeError, ValueError) as error:
+            raise FatalJobError(f"scene_cast: {error}", code="invalid_cast") from None
 
     # 1. How long, and how loud, is the narration?
     ctx.progress(0.02, "measuring the narration")
@@ -319,6 +360,8 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
 
     # 3. Captions, font and the filter graph.
     cues = parse_srt(captions.read_text(encoding="utf-8-sig")) if captions else []
+    if settings.caption_style == "none":
+        cues = []
     (ctx.workdir / "font.ttf").write_bytes(font)
     ass_file = None
     lines: list = []
@@ -332,16 +375,47 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
         lines = layout_captions(cues, settings)
         for index, line in enumerate(lines):
             (ctx.workdir / f"cap_{index:03d}.txt").write_text(line.text, encoding="utf-8")
-    graph = build_filtergraph(
-        frames,
-        lines,
-        settings,
-        len(images),
-        total,
-        transition=style["xfade"],  # type: ignore[arg-type]
-        grade=str(style["grade_filter"]),
-        ass_file=ass_file,
-    )
+    xfade = style["xfade"] if len(images) > 1 else None
+    seconds: list[float] = []
+    if episode:
+        starts = segment_starts(frames, settings, xfade is not None)
+        lengths = segment_lengths(frames, settings, xfade is not None)
+        seconds = [n / settings.fps for n in lengths]
+        by_scene = _scene_words(settings, _timing_words(timings) or [], cuts, total)
+        speech = [
+            speech_intervals(by_scene[u.scene], starts[u.scene], starts[u.scene] + seconds[u.scene])
+            if u.speaking
+            else []
+            for u in uses
+        ]
+        if ass_file:
+            caption_filters = [f"ass={ass_file}:fontsdir=."]
+        else:
+            caption_filters = [
+                caption_filter(line, f"cap_{i:03d}.txt", "font.ttf") for i, line in enumerate(lines)
+            ]
+        graph = episode_filtergraph(
+            frames,
+            uses,
+            speech,
+            settings,
+            len(images) + len(uses),
+            total,
+            caption_filters=caption_filters,
+            transition=xfade,  # type: ignore[arg-type]
+            grade=str(style["grade_filter"]),
+        )
+    else:
+        graph = build_filtergraph(
+            frames,
+            lines,
+            settings,
+            len(images),
+            total,
+            transition=xfade,  # type: ignore[arg-type]
+            grade=str(style["grade_filter"]),
+            ass_file=ass_file,
+        )
     (ctx.workdir / "filter.txt").write_text(graph, encoding="utf-8")
     ctx.log(
         f"render: {len(images)} image(s), {len(cues)} caption(s), {total:.1f}s; captions "
@@ -362,6 +436,9 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
     ]
     for image in images:
         args += ["-i", str(image)]
+    for use in uses:  # each use is its own input: a shared, split picture would pile up frames
+        args += ["-loop", "1", "-framerate", str(settings.fps)]
+        args += ["-t", f"{seconds[use.scene] + 1:.3f}", "-i", str(pictures[use.character])]
     args += ["-i", str(sound)]
     args += (
         ["-/filter_complex"] if info.reads_options_from_files else ["-filter_complex_script"]
@@ -406,8 +483,21 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
     ]
     report["scene_timing"] = "narration" if settings.scene_words else "equal"
     report.update(sound_report)
+    if episode:
+        report["inputs"]["characters"] = len(pictures)
+        report["cast"] = [
+            {
+                "scene": u.scene + 1,
+                "character": u.character,
+                "position": u.position,
+                "enter": u.enter,
+                "speaking": u.speaking,
+            }
+            for u in uses
+        ]
+        report["aspect"] = "landscape" if settings.width > settings.height else "vertical"
     report["style"] = {
-        "captions": style["captions"],
+        "captions": "none" if settings.caption_style == "none" else style["captions"],
         "transition": style["transition"],
         "grade": style["grade"],
         "whoosh": style["whoosh"],
@@ -429,8 +519,8 @@ def vertical_short(ctx: JobContext) -> list[ProducedFile]:
             media_type="video/mp4",
             metadata={
                 "duration_seconds": report["video"]["duration_seconds"],
-                "width": 1080,
-                "height": 1920,
+                "width": settings.width,
+                "height": settings.height,
                 "fps": settings.fps,
                 "validation": "passed",
             },

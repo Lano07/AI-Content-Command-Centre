@@ -289,3 +289,11 @@ def test_the_remote_script_makes_images(tmp_path: Path) -> None:
         ("scene_01_take_1.png", 1, 96, 128),
         ("scene_01_take_2.png", 2, 96, 128),
     ]
+
+
+def test_landscape_scenes_are_sharpened_to_1920x1080(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    job = build_job(kaggle_ctx(size="1344x768", sharpen=True))
+    assert (job["width"], job["height"]) == (1344, 768)
+    assert (job["sharpen"]["width"], job["sharpen"]["height"]) == (1920, 1080)
+    vertical = build_job(kaggle_ctx("vertical", sharpen=True))
+    assert (vertical["sharpen"]["width"], vertical["sharpen"]["height"]) == (1080, 1920)

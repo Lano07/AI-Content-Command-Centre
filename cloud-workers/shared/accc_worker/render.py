@@ -48,7 +48,7 @@ class RenderSettings:
     motion: str = "ken_burns"  # or "still"
     quality: str = "standard"
     caption_size: int = 72
-    caption_position: str = "lower"  # or "middle"
+    caption_position: str = "lower"  # or "middle", or "upper" (above animated characters)
     loudness: float = -14.0
     max_duration: float = 60.0
     end_padding: float = 0.5
@@ -66,6 +66,11 @@ class RenderSettings:
     grade: str = "none"  # none | cinematic | warm | cool | vivid
     whoosh: bool = False
     whoosh_volume: float = -20.0  # dB relative to the narration's loudness
+    # Milestone 5: the frame (vertical 1080x1920 or landscape 1920x1080) and how far the
+    # camera moves over a picture (zoom amount; gentler under animated characters).
+    width: int = WIDTH
+    height: int = HEIGHT
+    motion_amount: float = 0.15
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> RenderSettings:
@@ -90,6 +95,9 @@ class RenderSettings:
             grade=str(params.get("grade", "none")),
             whoosh=bool(params.get("whoosh", False)),
             whoosh_volume=float(params.get("whoosh_volume_db", -20.0)),
+            width=HEIGHT if params.get("aspect") == "landscape" else WIDTH,
+            height=WIDTH if params.get("aspect") == "landscape" else HEIGHT,
+            motion_amount=float(params.get("motion_amount", 0.15)),
         )
 
 
@@ -182,35 +190,42 @@ def scene_motion(index: int, settings: RenderSettings) -> str:
     return chosen
 
 
+def _number(value: float) -> str:
+    return f"{value:.4f}".rstrip("0").rstrip(".")
+
+
 def motion_filter(index: int, frames: int, settings: RenderSettings) -> str:
     """The filter chain for image ``index``: fill the frame, then move."""
     fps = settings.fps
+    width, height = settings.width, settings.height
     kind = scene_motion(index, settings)
     if kind == "still":
         return (
-            f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
-            f"crop={WIDTH}:{HEIGHT},zoompan=z=1:d={frames}:s={WIDTH}x{HEIGHT}:fps={fps},"
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},zoompan=z=1:d={frames}:s={width}x{height}:fps={fps},"
             "setsar=1"
         )
     # Work at twice the size so the slow movement does not judder at whole-pixel steps.
-    w2, h2 = WIDTH * 2, HEIGHT * 2
+    w2, h2 = width * 2, height * 2
     span = max(frames - 1, 1)
+    amount = settings.motion_amount
+    zoom, pan_zoom = _number(1 + amount), _number(1 + amount * 0.8)
     centre_x, centre_y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
     if kind == "push_in":
-        z, x, y = f"1+0.15*on/{span}", centre_x, centre_y
+        z, x, y = f"1+{_number(amount)}*on/{span}", centre_x, centre_y
     elif kind == "pull_out":
-        z, x, y = f"1.15-0.15*on/{span}", centre_x, centre_y
+        z, x, y = f"{zoom}-{_number(amount)}*on/{span}", centre_x, centre_y
     elif kind == "pan_right":
-        z, x, y = "1.12", f"(iw-iw/zoom)*on/{span}", centre_y
+        z, x, y = pan_zoom, f"(iw-iw/zoom)*on/{span}", centre_y
     elif kind == "pan_left":
-        z, x, y = "1.12", f"(iw-iw/zoom)*(1-on/{span})", centre_y
+        z, x, y = pan_zoom, f"(iw-iw/zoom)*(1-on/{span})", centre_y
     elif kind == "pan_down":
-        z, x, y = "1.12", centre_x, f"(ih-ih/zoom)*on/{span}"
+        z, x, y = pan_zoom, centre_x, f"(ih-ih/zoom)*on/{span}"
     else:  # pan_up
-        z, x, y = "1.12", centre_x, f"(ih-ih/zoom)*(1-on/{span})"
+        z, x, y = pan_zoom, centre_x, f"(ih-ih/zoom)*(1-on/{span})"
     return (
         f"scale={w2}:{h2}:force_original_aspect_ratio=increase,crop={w2}:{h2},"
-        f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={WIDTH}x{HEIGHT}:fps={fps},setsar=1"
+        f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps},setsar=1"
     )
 
 
@@ -240,8 +255,8 @@ class CaptionLine:
 def layout_captions(cues: Sequence[Timed], settings: RenderSettings) -> list[CaptionLine]:
     """Turn caption cues into positioned lines that fit the frame."""
     lines: list[CaptionLine] = []
-    usable = WIDTH * SAFE_WIDTH
-    centre = "h*0.72" if settings.caption_position == "lower" else "h*0.5"
+    usable = settings.width * SAFE_WIDTH
+    centre = {"lower": "h*0.72", "upper": "h*0.16"}.get(settings.caption_position, "h*0.5")
     for cue in cues:
         size = settings.caption_size
         max_chars = max(4, int(usable / (GLYPH_WIDTH * size)))
@@ -503,16 +518,18 @@ def ass_captions(groups: Sequence[Sequence[Timed]], settings: RenderSettings, fa
     size = settings.caption_size
     outline = max(3, size // 11)
     if settings.caption_position == "lower":
-        alignment, margin = 2, int(HEIGHT * 0.22)
+        alignment, margin = 2, int(settings.height * 0.22)
+    elif settings.caption_position == "upper":
+        alignment, margin = 8, int(settings.height * 0.07)
     else:
         alignment, margin = 5, 0
     highlight = _ass_colour(settings.caption_highlight)
-    max_chars = max(4, int(WIDTH * SAFE_WIDTH / (GLYPH_WIDTH * size)))
+    max_chars = max(4, int(settings.width * SAFE_WIDTH / (GLYPH_WIDTH * size)))
     lines = [
         "[Script Info]",
         "ScriptType: v4.00+",
-        f"PlayResX: {WIDTH}",
-        f"PlayResY: {HEIGHT}",
+        f"PlayResX: {settings.width}",
+        f"PlayResY: {settings.height}",
         "WrapStyle: 2",
         "ScaledBorderAndShadow: yes",
         "",
@@ -643,7 +660,8 @@ def validate_export(
 
     check("video codec", video.get("codec_name") == "h264", "h264", video.get("codec_name"))
     resolution = f"{video.get('width')}x{video.get('height')}"
-    check("resolution", resolution == f"{WIDTH}x{HEIGHT}", f"{WIDTH}x{HEIGHT}", resolution)
+    expected = f"{settings.width}x{settings.height}"
+    check("resolution", resolution == expected, expected, resolution)
     check("pixel format", video.get("pix_fmt") == "yuv420p", "yuv420p", video.get("pix_fmt"))
     check("frame rate", abs(fps - settings.fps) < 0.01, settings.fps, round(fps, 3))
     check("audio codec", audio.get("codec_name") == "aac", "aac", audio.get("codec_name"))

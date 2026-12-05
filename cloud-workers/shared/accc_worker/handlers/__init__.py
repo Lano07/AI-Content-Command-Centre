@@ -15,7 +15,9 @@ _REGISTRY: dict[tuple[str, str], Handler] = {
     ("mock", "mock.narration"): mock.narration,
     ("kokoro", "voice.kokoro-narration"): kokoro.narration,
     ("ffmpeg", "editing.vertical-short"): ffmpeg.vertical_short,
+    ("ffmpeg", "editing.animated-episode"): ffmpeg.animated_episode,
     ("diffusers", "image.sdxl-scenes"): kaggle.scene_images,
+    ("diffusers", "image.character-sheet"): kaggle.character_sheets,
 }
 
 

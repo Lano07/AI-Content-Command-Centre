@@ -1,8 +1,10 @@
-"""Scene images with SDXL on a free Kaggle GPU (engine ``diffusers``, provider ``kaggle-free``).
+"""Images with SDXL on a free Kaggle GPU (engine ``diffusers``, provider ``kaggle-free``).
 
-The heavy work happens on Kaggle, in a private notebook run (``remote/sdxl_scenes.py``).
-This handler, on your computer, prepares that run, waits for it while the job's lease
-stays alive, and returns the images it made. See ``accc_worker.kaggle``.
+Two jobs: scene images (``remote/sdxl_scenes.py``) and character pose sheets
+(``remote/character_sheet.py``, Milestone 5). The heavy work happens on Kaggle, in a
+private notebook run. This handler, on your computer, prepares that run, waits for it
+while the job's lease stays alive, and returns the images it made. See
+``accc_worker.kaggle``.
 """
 
 from __future__ import annotations
@@ -21,7 +23,15 @@ from accc_worker.kaggle import Kaggle, kernel_metadata, render_script
 from accc_worker.protocol import SAFE_FILENAME, ProducedFile
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "remote" / "sdxl_scenes.py"
-SIZES = {"768x1344": (768, 1344), "832x1216": (832, 1216), "1024x1024": (1024, 1024)}
+SHEET_TEMPLATE = Path(__file__).resolve().parent.parent / "remote" / "character_sheet.py"
+SIZES = {
+    "768x1344": (768, 1344),
+    "832x1216": (832, 1216),
+    "1024x1024": (1024, 1024),
+    "1344x768": (1344, 768),  # landscape (version 3), for 16:9 episodes
+}
+#: Pose sheet sizes SDXL was trained at, by number of poses (wide: the poses stand in a row).
+SHEET_SIZES = {2: (1216, 832), 3: (1344, 768), 4: (1536, 640)}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 #: How many finished polls may still show an earlier run's output before giving up.
 STALE_LIMIT = 15
@@ -47,6 +57,8 @@ def build_job(ctx: JobContext) -> dict[str, Any]:
         f"{scene.strip()}, {style}" if style else scene.strip() for scene in params["scenes"]
     ]
     width, height = SIZES.get(str(params.get("size", "768x1344")), SIZES["768x1344"])
+    # The sharpening pass redraws at the video's size: 1920x1080 for a landscape image.
+    sharpen_width, sharpen_height = SHARPEN_SIZE if height >= width else SHARPEN_SIZE[::-1]
     seed = params.get("seed")
     return {
         "job_id": ctx.manifest.job_id,
@@ -65,8 +77,8 @@ def build_job(ctx: JobContext) -> dict[str, Any]:
         # Version 2: several takes per scene, and a sharpening pass at the video's full size.
         "takes": int(params.get("takes", 1)),
         "sharpen": {
-            "width": SHARPEN_SIZE[0],
-            "height": SHARPEN_SIZE[1],
+            "width": sharpen_width,
+            "height": sharpen_height,
             "strength": float(params.get("sharpen_strength", 0.3)),
             "steps": 30,
         }
@@ -135,7 +147,37 @@ def wait_for_result(
         return result, folder
 
 
-def scene_images(ctx: JobContext) -> list[ProducedFile]:
+def build_sheet_job(ctx: JobContext) -> dict[str, Any]:
+    """What ``remote/character_sheet.py`` needs (Milestone 5)."""
+    params = ctx.params
+    config = ctx.manifest.workflow.engine_config
+    poses = [str(pose).strip() for pose in params["poses"]]
+    width, height = SHEET_SIZES.get(len(poses), SHEET_SIZES[3])
+    seed = params.get("seed")
+    return {
+        "job_id": ctx.manifest.job_id,
+        "attempt": ctx.manifest.attempt,
+        "model_repo": config["model_repo"],
+        "variant": config.get("variant"),
+        "packages": list(config.get("packages", [])),
+        "character": str(params["character"]).strip(),
+        "poses": poses,
+        "style": str(params.get("style", "")).strip(),
+        "negative_prompt": str(params.get("negative_prompt", "")),
+        "width": width,
+        "height": height,
+        "steps": int(params.get("steps", 30)),
+        "guidance": float(params.get("guidance", 7.0)),
+        "seed": random.randint(0, 2**32 - 1) if seed is None else int(seed),  # noqa: S311
+        "takes": int(params.get("takes", 2)),
+        "sharpen": bool(params.get("sharpen", True)),
+    }
+
+
+def _launch(
+    ctx: JobContext, template: Path, job: dict[str, Any], default_slug: str
+) -> tuple[dict[str, Any], Path, str | None]:
+    """Push ``template`` with ``job`` to Kaggle and wait: (result, output folder, version)."""
     tools = ctx.tools
     command, username = tools.kaggle_cli, tools.kaggle_username
     if command is None:
@@ -147,16 +189,12 @@ def scene_images(ctx: JobContext) -> list[ProducedFile]:
             "set ACCC_KAGGLE_USERNAME in .env to your Kaggle username", code="tool_missing"
         )
     config = ctx.manifest.workflow.engine_config
-    slug = str(config.get("kernel_slug", "accc-scene-images"))
+    slug = str(config.get("kernel_slug", default_slug))
     accelerator = str(config.get("accelerator", "NvidiaTeslaT4"))
-    job = build_job(ctx)
-    size = f"{job['width']}x{job['height']}"
-    ctx.log(f"kaggle: {len(job['prompts'])} scene(s) at {size}, seed {job['seed']}")
-
     folder = ctx.workdir / "kernel"
     folder.mkdir()
     (folder / "run.py").write_text(
-        render_script(TEMPLATE.read_text(encoding="utf-8"), job), encoding="utf-8"
+        render_script(template.read_text(encoding="utf-8"), job), encoding="utf-8"
     )
     metadata = kernel_metadata(username, slug, accelerator)
     (folder / "kernel-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
@@ -166,23 +204,95 @@ def scene_images(ctx: JobContext) -> list[ProducedFile]:
     timeout = int(min(ctx.manifest.limits.max_runtime_seconds, 3 * 3600))
     version = kaggle.push(folder, accelerator, timeout)
     ctx.log(f"kaggle: pushed version {version or '?'} of {kaggle.kernel} (private)")
-
     result, output = wait_for_result(ctx, kaggle, job)
+    return result, output, version
+
+
+def _checked_png(output: Path, name: object) -> Path:
+    path = output / str(name)
+    if not SAFE_FILENAME.match(str(name)) or not path.is_file():
+        raise RetryableJobError(
+            f"the Kaggle run listed {name!r} but it was not downloaded",
+            code="kaggle_output_missing",
+        )
+    if path.read_bytes()[:8] != PNG_SIGNATURE:
+        raise FatalJobError(f"{name} from Kaggle is not a PNG image", code="kaggle_bad_output")
+    return path
+
+
+def _record_metrics(ctx: JobContext, result: dict[str, Any], version: str | None) -> None:
+    seconds = result.get("seconds") or {}
+    ctx.metrics.update(
+        {
+            "gpu": result.get("gpu"),
+            "peak_gpu_memory_gb": result.get("peak_gpu_memory_gb"),
+            "seconds_per_image": seconds.get("per_image"),
+            "seconds_loading_model": seconds.get("load_model"),
+            "seconds_installing": seconds.get("install"),
+            "seed": result.get("seed"),
+            "kaggle_version": version,
+            "sharpen": result.get("sharpen", "off"),
+        }
+    )
+
+
+def character_sheets(ctx: JobContext) -> list[ProducedFile]:
+    """A character's pose sheets and the poses cut out of them (Milestone 5)."""
+    job = build_sheet_job(ctx)
+    ctx.log(
+        f"kaggle: pose sheet with {len(job['poses'])} pose(s) at {job['width']}x{job['height']}, "
+        f"{job['takes']} take(s), seed {job['seed']}"
+    )
+    result, output, version = _launch(ctx, SHEET_TEMPLATE, job, "accc-character-sheets")
+    files: list[ProducedFile] = []
+    for item in result.get("images") or []:
+        path = _checked_png(output, item.get("file"))
+        role = "sheet" if item.get("role") == "sheet" else "character"
+        metadata: dict[str, Any] = {
+            "take": int(item.get("take", 1)),
+            "seed": item.get("seed"),
+            "width": int(item.get("width") or 0),
+            "height": int(item.get("height") or 0),
+            "kaggle_version": version,
+        }
+        if role == "character":
+            metadata.update(
+                pose=int(item.get("pose", 0)),
+                hint=str(item.get("hint", ""))[:120],
+                coverage=item.get("coverage"),
+                touches_edge=bool(item.get("touches_edge")),
+            )
+        files.append(ProducedFile(path=path, role=role, media_type="image/png", metadata=metadata))
+    if not any(f.role == "sheet" for f in files):
+        raise RetryableJobError(
+            "the Kaggle run returned no pose sheet", code="kaggle_output_missing"
+        )
+    found = [t.get("found", 0) for t in result.get("takes") or []]
+    for take in result.get("takes") or []:
+        if take.get("found") != take.get("expected"):
+            ctx.log(
+                f"take {take.get('take')}: found {take.get('found')} figure(s), "
+                f"asked for {take.get('expected')}; check the cut-outs"
+            )
+    _record_metrics(ctx, result, version)
+    ctx.metrics["figures_found"] = found
+    ctx.progress(1.0, f"{len(files)} image(s) from Kaggle")
+    return files
+
+
+def scene_images(ctx: JobContext) -> list[ProducedFile]:
+    job = build_job(ctx)
+    size = f"{job['width']}x{job['height']}"
+    ctx.log(f"kaggle: {len(job['prompts'])} scene(s) at {size}, seed {job['seed']}")
+    result, output, version = _launch(ctx, TEMPLATE, job, "accc-scene-images")
     files: list[ProducedFile] = []
     listed = result.get("images") or [
         {"file": name, "scene": i + 1, "take": 1, "seed": int(result.get("seed", job["seed"])) + i}
         for i, name in enumerate(result.get("files", []))
     ]
     for item in listed:
-        name, scene = item.get("file"), int(item.get("scene", 0))
-        path = output / str(name)
-        if not SAFE_FILENAME.match(str(name)) or not path.is_file():
-            raise RetryableJobError(
-                f"the Kaggle run listed {name!r} but it was not downloaded",
-                code="kaggle_output_missing",
-            )
-        if path.read_bytes()[:8] != PNG_SIGNATURE:
-            raise FatalJobError(f"{name} from Kaggle is not a PNG image", code="kaggle_bad_output")
+        scene = int(item.get("scene", 0))
+        path = _checked_png(output, item.get("file"))
         prompt = job["prompts"][scene - 1] if 0 < scene <= len(job["prompts"]) else ""
         files.append(
             ProducedFile(
@@ -202,19 +312,7 @@ def scene_images(ctx: JobContext) -> list[ProducedFile]:
         )
     if not files:
         raise RetryableJobError("the Kaggle run returned no images", code="kaggle_output_missing")
-    seconds = result.get("seconds") or {}
-    ctx.metrics.update(
-        {
-            "gpu": result.get("gpu"),
-            "peak_gpu_memory_gb": result.get("peak_gpu_memory_gb"),
-            "seconds_per_image": seconds.get("per_image"),
-            "seconds_loading_model": seconds.get("load_model"),
-            "seconds_installing": seconds.get("install"),
-            "seed": result.get("seed"),
-            "kaggle_version": version,
-            "takes": result.get("takes", 1),
-            "sharpen": result.get("sharpen", "off"),
-        }
-    )
+    _record_metrics(ctx, result, version)
+    ctx.metrics["takes"] = result.get("takes", 1)
     ctx.progress(1.0, f"{len(files)} image(s) from Kaggle")
     return files

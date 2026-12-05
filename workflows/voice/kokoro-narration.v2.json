@@ -1,0 +1,165 @@
+{
+  "key": "voice.kokoro-narration",
+  "version": 2,
+  "name": "Narration with Kokoro",
+  "description": "Turns a script into natural English narration with Kokoro-82M on your computer's CPU, plus timed captions (SRT) and word timings. Version 2: dialogue, where each line has its own voice (a character's or the narrator's), and two more voices.",
+  "engine": "kokoro",
+  "capability": "audio",
+  "model": "kokoro-82m",
+  "providers": [
+    "local-cpu"
+  ],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 5000,
+        "description": "The narration script (or give lines instead)"
+      },
+      "lines": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 60,
+        "description": "Dialogue instead of text: [{\"text\": \"...\", \"voice\": \"am_puck\", \"speed\": 1.0}], spoken in order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "voice": {
+              "enum": [
+                "af_heart",
+                "af_bella",
+                "af_nicole",
+                "af_sarah",
+                "af_aoede",
+                "af_kore",
+                "am_michael",
+                "am_fenrir",
+                "am_puck",
+                "bf_emma",
+                "bf_isabella",
+                "bm_george",
+                "bm_fable",
+                "bm_lewis"
+              ]
+            },
+            "speed": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2.0
+            }
+          }
+        }
+      },
+      "voice": {
+        "enum": [
+          "af_heart",
+          "af_bella",
+          "af_nicole",
+          "af_sarah",
+          "af_aoede",
+          "af_kore",
+          "am_michael",
+          "am_fenrir",
+          "am_puck",
+          "bf_emma",
+          "bf_isabella",
+          "bm_george",
+          "bm_fable",
+          "bm_lewis"
+        ],
+        "default": "af_heart",
+        "description": "The voice for text, and for lines without one. af/am: American female/male; bf/bm: British female/male"
+      },
+      "speed": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 2.0,
+        "default": 1.0,
+        "description": "Speaking speed (1.0 is normal)"
+      },
+      "sentence_pause": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 2,
+        "default": 0.35,
+        "description": "Seconds of silence between sentences"
+      },
+      "caption_max_chars": {
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 40,
+        "default": 24,
+        "description": "Longest caption line, in characters"
+      },
+      "caption_max_words": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8,
+        "default": 4,
+        "description": "Most words in one caption"
+      },
+      "line_pause": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 2,
+        "default": 0.5,
+        "description": "Seconds of silence between dialogue lines"
+      }
+    },
+    "anyOf": [
+      {
+        "required": [
+          "text"
+        ]
+      },
+      {
+        "required": [
+          "lines"
+        ]
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "role": "narration",
+      "media_types": [
+        "audio/wav"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    },
+    {
+      "role": "captions",
+      "media_types": [
+        "application/x-subrip"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    },
+    {
+      "role": "timings",
+      "media_types": [
+        "application/json"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    }
+  ],
+  "limits": {
+    "max_runtime_seconds": 1800,
+    "max_output_bytes": 104857600
+  },
+  "engine_config": {}
+}

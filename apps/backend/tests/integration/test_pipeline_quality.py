@@ -83,7 +83,7 @@ def test_takes_are_chosen_per_scene_and_rendered_with_style(flow) -> None:  # ty
         f"/api/storyboards/{made['storyboard']['id']}/produce", json={"images": "sdxl"}
     ).json()
     image_job = flow.get_job(production["image_job_ids"][0])
-    assert image_job["workflow_id"] == "image.sdxl-scenes@2"
+    assert image_job["workflow_id"] == "image.sdxl-scenes@3"
     assert image_job["parameters"]["takes"] == 2 and image_job["parameters"]["sharpen"] is True
     assert production["settings"]["job_scenes"] == [[1, 2]]
 

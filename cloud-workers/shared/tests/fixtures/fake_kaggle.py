@@ -1,7 +1,8 @@
 """A stand-in for the Kaggle CLI, for tests. Behaves like `kaggle kernels push/status/output`.
 
 State lives in the folder named by FAKE_KAGGLE_STATE; FAKE_KAGGLE_MODE picks a scenario:
-ok, signed_out, push_error, remote_oom, remote_failed, crash, stale.
+ok, signed_out, push_error, remote_oom, remote_failed, crash, stale; for pose sheets also
+missing_pose (one figure fewer than asked for).
 """
 
 import base64
@@ -97,6 +98,8 @@ def main(args: list[str]) -> int:
                 "ok": False,
                 "error": {"code": "failed", "message": "ValueError: boom"},
             }
+        elif "poses" in job:  # a character pose sheet (Milestone 5)
+            result = _pose_sheets(job, destination)
         else:
             files, images = [], []
             takes = int(job.get("takes", 1))
@@ -136,6 +139,47 @@ def main(args: list[str]) -> int:
         return 0
     print(f"unexpected command: {args}")
     return 2
+
+
+def _pose_sheets(job: dict, destination: Path) -> dict:
+    files, images, takes = [], [], []
+    for take in range(1, int(job.get("takes", 1)) + 1):
+        seed = job["seed"] + 1000 * (take - 1)
+        name = f"sheet_take_{take}.png"
+        (destination / name).write_bytes(png())
+        files.append(name)
+        images.append({"file": name, "role": "sheet", "take": take, "seed": seed, "width": 4})
+        found = len(job["poses"]) if MODE != "missing_pose" else len(job["poses"]) - 1
+        for pose in range(1, found + 1):
+            name = f"pose_{pose}_take_{take}.png"
+            (destination / name).write_bytes(png())
+            files.append(name)
+            images.append(
+                {
+                    "file": name,
+                    "role": "character",
+                    "take": take,
+                    "pose": pose,
+                    "hint": job["poses"][pose - 1] if found == len(job["poses"]) else "",
+                    "seed": seed,
+                    "width": 4,
+                    "height": 4,
+                    "coverage": 0.6,
+                    "touches_edge": False,
+                }
+            )
+        takes.append({"take": take, "seed": seed, "found": found, "expected": len(job["poses"])})
+    return {
+        **_ids(job),
+        "ok": True,
+        "files": files,
+        "images": images,
+        "takes": takes,
+        "sharpen": "done" if job.get("sharpen") else "off",
+        "seed": job["seed"],
+        "gpu": "Tesla T4",
+        "seconds": {"install": 30.0, "load_model": 60.0, "per_image": 40.0},
+    }
 
 
 def _ids(job: dict) -> dict:

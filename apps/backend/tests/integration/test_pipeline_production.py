@@ -151,7 +151,7 @@ def test_sdxl_productions_draw_eight_scenes_per_job(flow) -> None:  # type: igno
     assert [j["title"] for j in jobs] == ["Scenes 1-8", "Scenes 9-10"]
     assert jobs[1]["parameters"]["scenes"] == ["picture 9", "picture 10"]
     assert jobs[0]["parameters"]["style"] == "watercolour"
-    assert jobs[0]["workflow_id"] == "image.sdxl-scenes@2"
+    assert jobs[0]["workflow_id"] == "image.sdxl-scenes@3"
 
 
 def test_productions_only_follow_current_approved_drafts(flow) -> None:  # type: ignore[no-untyped-def]
