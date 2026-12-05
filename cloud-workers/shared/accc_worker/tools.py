@@ -146,11 +146,15 @@ def parse_ffmpeg_version(text: str) -> tuple[int, ...] | None:
 
 
 def _names(listing: str) -> frozenset[str]:
-    """Names from ``ffmpeg -filters`` / ``-encoders`` output (second column of each row)."""
+    """Names from ``ffmpeg -filters`` / ``-encoders`` output (second column of each row).
+
+    The first column holds flags: three characters for filters up to FFmpeg 8
+    (``T.C drawtext``), two from FFmpeg 9 (``T. drawtext``), six for encoders.
+    """
     names = set()
     for line in listing.splitlines():
         parts = line.split()
-        if len(parts) >= 2 and re.fullmatch(r"[A-Z.|]{3,6}", parts[0]):
+        if len(parts) >= 2 and re.fullmatch(r"[A-Z.|]{2,6}", parts[0]):
             names.add(parts[1])
     return frozenset(names)
 

@@ -179,6 +179,11 @@ def test_ffmpeg_versions_and_capabilities_are_read() -> None:
     assert parse_ffmpeg_version("ffmpeg version N-118000-gabcdef") is None
     listing = " T.C drawtext          V->V       Draw text\n ... zoompan  V->V  Zoom\n"
     assert _names(listing) >= {"drawtext", "zoompan"}
+    # FFmpeg 9 prints two flag characters for filters (found on a 9.1 full build).
+    ffmpeg9 = " T. drawtext          V->V       Draw text\n .. concat  N->N  Concatenate\n"
+    assert _names(ffmpeg9) >= {"drawtext", "concat"}
+    encoders = " V....D libx264              libx264 H.264\n A....D aac   AAC\n"
+    assert _names(encoders) >= {"libx264", "aac"}
     old = FfmpegInfo((6, 1), frozenset({"drawtext"}), frozenset({"aac"}))
     assert not old.reads_options_from_files
     assert "filter zoompan" in old.missing and "encoder libx264" in old.missing
