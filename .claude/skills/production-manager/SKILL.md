@@ -1,8 +1,8 @@
 ---
 name: production-manager
-description: Make an AI entertainment Short through the command centre's production pipeline, from an AI Studio request to a finished video waiting for the operator's final approval, then a private YouTube upload for the operator to approve - start the project, get a script and a storyboard written and approved, produce narration and scene images, render, get a quality review, and prepare the upload. Use when asked to work on studio requests, make a Short end to end, continue a production, prepare a YouTube upload, or pitch ideas for a channel.
-when_to_use: Examples - "work on the open studio requests", "make a Short about how octopuses change colour", "continue the snow fox production", "prepare the YouTube upload for the octopus Short", "pitch three ideas for the Fox Tales channel".
-allowed-tools: Bash(uv run accc status *) Bash(uv run accc channels list *) Bash(uv run accc requests *) Bash(uv run accc projects *) Bash(uv run accc sources *) Bash(uv run accc scripts *) Bash(uv run accc storyboards *) Bash(uv run accc productions *) Bash(uv run accc library *) Bash(uv run accc reviews *) Bash(uv run accc jobs *) Bash(uv run accc approvals list *) Bash(uv run accc assets *) Bash(uv run accc youtube status *) Bash(uv run accc uploads *)
+description: Make an AI entertainment Short or a kids episode through the command centre's production pipeline, from an AI Studio request to a finished video waiting for the operator's final approval, then a private YouTube upload for the operator to approve - start the project, get a script and a storyboard written and approved, produce narration (or dialogue) and scene images, render, get a quality review, and prepare the upload; for kids channels, also design the recurring characters. Use when asked to work on studio requests, make a Short or an episode end to end, design a character, continue a production, prepare a YouTube upload, or pitch ideas for a channel.
+when_to_use: Examples - "work on the open studio requests", "make a Short about how octopuses change colour", "continue the snow fox production", "design a character called Pip for the kids channel", "make an episode where Pip finds a pebble", "prepare the YouTube upload for the octopus Short", "pitch three ideas for the Fox Tales channel".
+allowed-tools: Bash(uv run accc status *) Bash(uv run accc channels list *) Bash(uv run accc requests *) Bash(uv run accc projects *) Bash(uv run accc sources *) Bash(uv run accc scripts *) Bash(uv run accc storyboards *) Bash(uv run accc productions *) Bash(uv run accc library *) Bash(uv run accc reviews *) Bash(uv run accc jobs *) Bash(uv run accc approvals list *) Bash(uv run accc assets *) Bash(uv run accc youtube status *) Bash(uv run accc uploads *) Bash(uv run accc characters *)
 ---
 
 # Production manager: from a request to a Short ready for approval
@@ -129,9 +129,39 @@ operator makes it public in YouTube Studio. You cannot connect accounts or publi
    Studio link it prints. If it failed, report the message as it is; only the operator
    retries.
 
+## Kids episodes and characters (channels made for kids)
+
+A kids channel (audience *made for kids*, profile `"format": "episode"`; see
+`channels/kids/README.md`) makes episodes with recurring characters.
+
+**Design a character** (only when the operator asks for one, or an episode needs a new one):
+
+1. `uv run accc characters create --channel <id> --name "Pip" --description "a small round
+   blue robot with a yellow antenna and big kind eyes"`: an original look (no known
+   characters), simple shapes and two or three main colours.
+2. `uv run accc characters draw <character-id> --pose "standing and smiling" --pose
+   "waving hello" --pose "surprised, arms up" --takes 2`: a pose sheet job on Kaggle; tell
+   the operator it waits for approval, then for the review of its cut-outs.
+3. Look at the approved cut-outs (`uv run accc assets list --project <design-project-id>
+   --status approved`; role `character`) and write `drafts/characters/<slug>-v1.json`:
+   description, personality, palette (`[{"name": "sky blue", "hex": "#5DADE2"}]`), a voice
+   (`{"voice": "af_bella", "speed": 1.0}`, different from the other characters'),
+   relationships and the poses by name (`[{"name": "waving", "asset_id": "ast_..."}]`).
+   `uv run accc characters version <character-id> --file drafts/characters/<slug>-v1.json`;
+   the operator approves it. Never choose a cut-out that is cropped or merged with another.
+
+**Make an episode:** the steps above, with these differences. The scriptwriter writes
+lines for the cast (its kids section); the storyboard artist gives each scene a
+`speaker` and a `cast` (its section 3b). Produce as usual: each line gets its speaker's
+voice, the backgrounds are drawn empty, and the render places the characters. The
+operator's checklist for kids videos has five more items (safe, no promotion, kind, easy
+to follow, honest); the quality reviewer should comment on them too.
+
 ## Rules for every Short
 
 - Original work: no copied text, no near-copies of earlier videos, no template churn.
 - Every stated fact has a recorded source; uncertain science is hedged.
 - No real people's likeness, no brands or logos, no copyrighted characters or music.
+- For kids: nothing frightening or unsafe to copy, no buying or "subscribe" prompts, kind
+  characters, a clear story.
 - One clear idea per Short, in the channel's tone and target length.

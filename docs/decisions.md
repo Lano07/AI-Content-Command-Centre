@@ -741,3 +741,74 @@ is going (1 quota unit each, from the 10,000-unit pool). It never starts more th
 **Consequences.** No token ever leaves the server process, and no worker needs Google access. An upload interrupted by
 a stop starts again from the beginning (the session address is kept in memory only, since it works like a password
 for that upload): fine for Shorts of a few megabytes.
+
+## ADR-034: Characters stay consistent because their pictures are reused, not redrawn
+
+**Context.** Kids episodes need recurring characters that look the same in every scene and every episode. Image
+models drift: the same prompt draws a slightly different character each time. The usual fix, IP-Adapter, conditions
+SDXL on a reference picture. Checked on 5 Dec 2026: its weights (h94/IP-Adapter) and code are Apache-2.0, but the
+image encoder it needs (LAION CLIP ViT-H-14, MIT) says on its model card that "any deployed use case of the model -
+whether commercial or not - is currently out of scope". Under rule 5 that is at best `conditional`, refused on
+monetised channels. Background removal has a similar trap: rembg's default model (BRIA RMBG-2.0) is non-commercial.
+
+**Decision.**
+- **A character is a library entry with versions** (`characters`, `character_versions`), like scripts: look,
+  colours, personality, a Kokoro voice, relationships and the **cut-outs** it uses. The operator approves each version
+  (`approve_character`, on by default). Storyboards record the version they use.
+- **Drawn once, as a pose sheet:** `image.character-sheet` asks SDXL (on Kaggle's free T4) for the character in two to
+  four poses side by side, in one picture, so every pose shows the same character. The sheet can be redrawn at 1.5x
+  (image-to-image) to sharpen it.
+- **Cut out without a model:** the background is the colour of the sheet's edge, flood-filled from the edge (so white
+  parts inside an outline stay), and the poses are split where empty columns separate them. Standard library only,
+  about half a second per sheet, tested on synthetic pictures. Each pose is a transparent PNG.
+- **Reused everywhere:** an episode copies the version's cut-outs into its project (as approved files, the way music
+  joins a project) and places them over each scene's background. Every appearance is pixel-for-pixel the same
+  character.
+- A character has a design project (format `character`) where its pose sheets are drawn, so jobs, review and audit
+  work as for any other generation.
+
+**Consequences.** Consistency is total, and new poses cost one pose sheet. Characters do not turn their heads or move
+their mouths (ADR-035). IP-Adapter stays a candidate for non-monetised channels if the encoder's terms change.
+
+## ADR-035: Low-compute animation: cut-outs over backgrounds, timed to the dialogue
+
+**Context.** The laptop has no GPU and Kaggle's free quota is for pictures. Kids animation still has to feel alive.
+
+**Decision.**
+- **Dialogue:** `voice.kokoro-narration` v2 takes `lines`, each with its own voice and speed; production gives each
+  storyboard scene its speaker's voice (the narrator's otherwise). The timings say which line each sentence is.
+- **The episode render** (`editing.animated-episode`, FFmpeg on the CPU) puts each scene together the way cut-out and
+  "PNGtuber" animation does: the background drifts gently (`motion_amount`, 0.05 by default); the cast (up to three)
+  stand left, centre or right, scaled to the frame; each sways a little, out of step with the others; the speaker
+  bounces in time with their own words (from the narration's word timings); a character can slide in from its side or
+  pop up as it fades in, and can be mirrored. Transitions, grades and music work as in a Short. Captions are off by
+  default (young viewers mostly cannot read them; YouTube's subtitles still work) and sit at the top when on.
+- **Landscape or vertical:** episodes are 1920x1080 by default (`aspect` in the channel profile); scene backgrounds are
+  drawn at SDXL's landscape size and sharpened to 1920x1080 (`image.sdxl-scenes` v3).
+- Every character appearance is its own FFmpeg input: one shared, split picture would make FFmpeg hold frames for later
+  scenes in memory.
+
+**Consequences.** Rendering takes about two to three times the episode's length on a 4-core CPU (an 8.6-second
+test episode took 23 seconds at the standard quality), so a 3-minute episode takes several minutes. Not done: mouth shapes, blinks and walk cycles
+(they need several aligned pictures per pose), shadows under the characters, and AI video (Milestone 8).
+
+## ADR-036: Kids content: an audience setting and five more things only the operator confirms
+
+**Context.** Checked on 5 Dec 2026 (YouTube Help): a video is "made for kids" when children are its primary audience,
+and animated characters count towards that; creators must set it accurately, and COPPA compliance is their legal
+responsibility. YouTube's quality principles for kids and family content reward kindness, learning, creativity and
+clear stories, and mark down content that is heavily promotional, encourages negative behaviour, is hard to follow,
+sensational, deceptively educational, or uses known children's characters strangely; low-quality kids content can
+lose ads or a channel's place in the Partner Programme. The child safety policy removes family content with violent,
+frightening or adult themes, and dangerous acts children could copy. AI content that is not realistic (animation)
+does not need the AI label.
+
+**Decision.** A channel's audience (`made_for_kids`) decides three things: uploads send `selfDeclaredMadeForKids:
+true` (ADR-031); every video's editorial checklist gains five items only the operator can tick (nothing frightening,
+violent or unsafe to copy; no products, brands or calls to buy, subscribe or comment; kind characters; easy to follow;
+an honest title and pictures); and the Claude Code roles write and review for young children. The "rights cleared"
+item now names characters too.
+
+**Consequences.** A kids video cannot be approved, or uploaded, until those items are ticked. Changing a channel's
+audience after a video was approved means that video's kids items were never confirmed, so its upload is refused;
+produce it again. The checklist is a guide, not legal advice.

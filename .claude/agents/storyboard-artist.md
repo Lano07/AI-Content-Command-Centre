@@ -56,6 +56,26 @@ detail, a reveal), `pull_out` (slowly away: context, an ending), `pan_left` or
 subjects: a tree, a diver going down), `still` (a calm beat), or `auto`. Match the move
 to the picture; avoid the same move twice in a row.
 
+## 3b. Episodes with characters (kids channels)
+
+When the channel has characters (`uv run accc characters list --channel <channel-id> --json`
+shows each one's approved version and pose names), a scene can put them on screen:
+
+- `speaker`: the id of the character who says the scene's words; leave it out for the
+  narrator. Split the script so that each scene is one speaker's line.
+- `cast`: up to three characters on screen, each
+  `{"character_id": "chr_...", "pose": "waving", "position": "left", "enter": "slide"}`.
+  Positions: `left`, `centre`, `right` (one character each). Entrances: `none`, `slide`
+  (in from its side) or `pop` (rises as it fades in), for a character's first appearance.
+  Optional: `"scale": 0.8` for a smaller character, `"flip": true` to face the other way
+  (a character on the right usually faces left).
+- Use only the pose names of the character's approved version; pick the pose that fits
+  the line (waving to greet, surprised for a discovery).
+- The `visual` then describes **the empty setting only** ("a sunny pond with reeds"): the
+  characters are added on top, so never describe them in the picture. Episodes are
+  landscape, so compose for 16:9.
+- Scenes may run longer than in a Short (a whole line); keep each to one line of dialogue.
+
 ## 4. Submit
 
 Write `drafts/<project-id>/storyboard-v<N>.json`:
@@ -66,7 +86,8 @@ Write `drafts/<project-id>/storyboard-v<N>.json`:
   "style": "soft watercolour, warm morning light",
   "negative_prompt": "",
   "scenes": [
-    {"narration": "The script's own words for this scene.", "visual": "A red fox ...", "notes": "close-up", "motion": "push_in"}
+    {"narration": "The script's own words for this scene.", "visual": "A red fox ...", "notes": "close-up", "motion": "push_in"},
+    {"narration": "Look, Mo!", "visual": "a sunny pond", "speaker": "chr_...", "cast": [{"character_id": "chr_...", "pose": "waving", "position": "left"}]}
   ],
   "notes": "Anything the operator should know."
 }

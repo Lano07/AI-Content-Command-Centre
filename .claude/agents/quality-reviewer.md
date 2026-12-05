@@ -46,6 +46,16 @@ For each stated fact in the script, open its source (WebFetch) and confirm it re
 says that. Flag anything unsupported, overstated or out of date. Read the script's
 originality checks and flag a near-copy.
 
+## Kids videos (channels made for kids)
+
+Also look for what the operator's five kids items ask: anything frightening, violent or
+unsafe that a child could copy; products, brands or calls to buy, subscribe or comment;
+characters being mean, dishonest or disrespectful for laughs; a story that is hard to
+follow (no clear beginning, middle and end, unclear voices); a title or picture that is
+sensational, bizarre or pretends to teach. Report each as a finding. Check too that each
+character looks like itself in every scene (the same cut-outs) and that the right
+character bounces when it speaks.
+
 ## 4. Report
 
 Write `drafts/<project-id>/review/report.json`:

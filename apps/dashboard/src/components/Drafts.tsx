@@ -20,6 +20,9 @@ export interface SceneView {
   notes: string;
   words: number;
   motion?: string;
+  /** Episodes (Milestone 5): who speaks the scene, and who is on screen. */
+  speakerName?: string | null;
+  cast?: { character: string; pose: string; position: string }[];
 }
 
 export function Checks({ checks, empty }: { checks: CheckView[]; empty?: string }) {
@@ -139,6 +142,7 @@ export function StoryboardView({
               <tr key={index}>
                 <td>{index + 1}</td>
                 <td>
+                  {scene.speakerName ? <strong>{scene.speakerName}: </strong> : null}
                   {scene.narration} <span className="muted">({scene.words} words)</span>
                 </td>
                 <td>
@@ -146,6 +150,12 @@ export function StoryboardView({
                   {scene.notes ? <span className="muted"> · {scene.notes}</span> : null}
                   {scene.motion && scene.motion !== "auto" ? (
                     <span className="muted"> · camera: {scene.motion.replace("_", " ")}</span>
+                  ) : null}
+                  {scene.cast && scene.cast.length > 0 ? (
+                    <div className="cast-line">
+                      On screen:{" "}
+                      {scene.cast.map((m) => `${m.character} (${m.pose}, ${m.position})`).join(", ")}
+                    </div>
                   ) : null}
                 </td>
               </tr>

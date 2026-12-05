@@ -55,6 +55,8 @@ Both commit when the block ends without an error and roll back otherwise. One se
 | `library_items` | one creative library track (M4) | File (under `data/media/library/`), licence, commercial use, source, author, credit line, check date, status. |
 | `youtube_accounts` | one channel's YouTube connection (M6) | One per channel: the YouTube channel's id, title and handle, the scopes granted, `connected` or `reconnect_needed`. **No token**: refresh tokens live in the system credential store (ADR-032). |
 | `uploads` | one private upload of a video (M6) | The approved video, title, description, tags, category, audience and AI label as sent, privacy (always `private`), the YouTube channel it was approved for, its approval, progress, retries, the YouTube video id and YouTube's latest processing state. |
+| `characters` | a channel's recurring character (M5) | Name, slug (unique per channel), its design project (format `character`, where its pose sheets are drawn), `active` or `retired`. |
+| `character_versions` | one version of a character (M5) | Unique per character and version; look, personality, palette, voice, relationships, `poses` (names and approved cut-out assets), checks, review status and its approval. Never changed once written. |
 
 Conventions (`accc/database/models.py`):
 

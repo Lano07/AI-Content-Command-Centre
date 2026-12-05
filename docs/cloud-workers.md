@@ -26,9 +26,9 @@ that are ready on this computer:
 | Engine | Workflows | Needs |
 | :- | :- | :- |
 | `mock` | `mock.placeholder-image`, `mock.narration` | nothing: placeholder PNG, tone WAV and SRT, no GPU, no network |
-| `kokoro` | `voice.kokoro-narration` | `uv run accc tools install` (isolated environment + model files) |
-| `ffmpeg` | `editing.vertical-short` | FFmpeg with `drawtext`, `zoompan`, `loudnorm`, `ebur128`, `libx264` and `aac` (full builds have them; Windows: `winget install Gyan.FFmpeg`), and a bold font |
-| `diffusers` | `image.sdxl-scenes` (runs on Kaggle) | `uv run accc tools install kaggle`, your Kaggle sign-in, and `ACCC_KAGGLE_USERNAME` in `.env` |
+| `kokoro` | `voice.kokoro-narration` (v2: dialogue) | `uv run accc tools install` (isolated environment + model files) |
+| `ffmpeg` | `editing.vertical-short`, `editing.animated-episode` | FFmpeg with `drawtext`, `zoompan`, `loudnorm`, `ebur128`, `libx264` and `aac` (full builds have them; Windows: `winget install Gyan.FFmpeg`), and a bold font |
+| `diffusers` | `image.sdxl-scenes`, `image.character-sheet` (run on Kaggle) | `uv run accc tools install kaggle`, your Kaggle sign-in, and `ACCC_KAGGLE_USERNAME` in `.env` |
 
 An engine that is not ready is simply not offered, so its jobs wait in the queue instead of failing.
 
@@ -195,6 +195,27 @@ captions need FFmpeg's `ass` filter (libass), transitions `xfade`, grades `eq`, 
 `sharpen` with `sharpen_strength`: each image is enlarged to 1080×1920 and redrawn at low strength by SDXL's
 image-to-image pipeline (the same weights, no second download), with VAE tiling; if the T4 runs out of memory there,
 the run keeps the image as drawn and reports `sharpen: skipped`.
+
+### Kids episodes (Milestone 5)
+
+`voice.kokoro-narration` v2 takes `lines` instead of `text`: `[{"text", "voice", "speed"}]`, spoken in order with
+`line_pause` seconds between lines (`sentence_pause` within one). Each chunk carries its own voice to
+`tools/kokoro/synthesize.py`; `timings.json` gains `voices`, a `line` and `voice` per sentence, and `lines` (when each
+starts and ends).
+
+`image.character-sheet` (Kaggle, `remote/character_sheet.py`) draws one character in two to four poses side by side
+(1216x832, 1344x768 or 1536x640 by pose count), optionally redraws the sheet at 1.5x, then cuts the poses out: the
+background is the edge's colour, flood-filled from the edge, and figures are split at empty columns. Outputs:
+`sheet_take_K.png` (role `sheet`) and `pose_P_take_K.png` (role `character`, transparent, with `coverage` and
+`touches_edge` in their metadata). `image.sdxl-scenes` v3 adds the landscape size 1344x768, sharpened to 1920x1080.
+
+`editing.animated-episode` takes `backgrounds` (one per scene), `characters` (transparent PNGs), the narration, timings
+and optional captions and music, and `scene_cast`: per scene, up to three `{character, position, enter, speaking,
+scale, flip}` (`character` is an index into the characters input). Each scene's background drifts gently
+(`motion_amount`); characters stand at 27, 50 or 73% of the width, 62% of the height tall (landscape; 42% vertical),
+sway, and bounce while they speak (word timings merged into stretches of speech). `aspect` is `landscape` (1920x1080,
+default) or `vertical`. The planning is in `accc_worker/animate.py` (pure functions); the report adds `aspect` and
+`cast`.
 
 ## Kaggle (Milestone 3)
 

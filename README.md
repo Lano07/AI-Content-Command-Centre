@@ -4,11 +4,12 @@ A local control plane for making video content with AI, run by one person on a W
 Agents (Claude Code) and workers **request** work; you **approve** it in a dashboard. Only free tools and free
 tiers are used, and a policy in the code refuses anything paid.
 
-**Status: Milestone 6.** A whole entertainment Short from one request: you write what you want in the AI Studio,
-Claude Code researches it, writes the script and the storyboard, and produces it; SDXL makes the scene images on
+**Status: Milestones 5 and 6.** A whole entertainment Short from one request: you write what you want in the AI
+Studio, Claude Code researches it, writes the script and the storyboard, and produces it; SDXL makes the scene images on
 Kaggle's free GPUs, Kokoro narrates on your CPU, and FFmpeg renders a styled, checked 1080×1920 Short with music and
-with each picture on its own words. You approve every script, storyboard, job and video, after an editorial
-checklist, and then each upload to YouTube, which is always private until you publish it yourself in YouTube
+with each picture on its own words. Kids channels make animated episodes with recurring characters who look the same
+every time and speak in their own voices. You approve every script, storyboard, character, job and video, after an
+editorial checklist, and then each upload to YouTube, which is always private until you publish it yourself in YouTube
 Studio. Every step is recorded. See the [implementation plan](docs/implementation-plan.md).
 
 ## What you need
@@ -164,6 +165,19 @@ On a project's page you see the whole pipeline (request, script, storyboard, pro
 render yourself. Not connected to Kaggle yet? Set `"image_source": "placeholder"` in the channel profile, or choose
 placeholders on the project page, to try everything with stand-in pictures.
 
+## Make a kids episode with Claude Code (Milestone 5)
+
+1. **Channels**: create a channel with audience **made for kids**, and give it a profile from
+   [`channels/kids/profile.example.json`](channels/kids/profile.example.json) (`"format": "episode"`).
+2. In Claude Code: **"design a character called Pip for the kids channel: a small round blue robot"**. Approve the
+   pose sheet job (it runs on Kaggle), review the sheet and its cut-outs, then approve the character's version
+   (look, colours, voice, poses). The **Characters** page shows the cast.
+3. **Studio**: ask for an episode ("Pip finds a shiny pebble"), then say **"work on the open studio requests"**. The
+   script is written as lines; the storyboard says who speaks and who is on screen in each scene.
+4. Approve as for a Short. Each character speaks in its own voice, stands over the scene's background, sways, and
+   bounces on its words. The video's checklist has five more items for children (safe, no promotion, kind, easy to
+   follow, honest). See [`channels/kids/README.md`](channels/kids/README.md).
+
 ## Make a Short by hand
 
 1. **Channels**: create a channel, for example "Test channel". **Projects**: create a project in it.
@@ -232,6 +246,7 @@ in your own `.claude/settings.local.json` (your choice: these commands use the a
 | `uv run accc requests` · `sources` · `scripts` · `storyboards` · `productions` · `reviews` · `library` | The pipeline commands Claude Code uses as the agent (long texts come from JSON files; none can approve). |
 | `uv run accc assets download <id> --to <folder>` | Saves a file (for example a video to review) and checks its SHA-256. |
 | `uv run accc youtube status` · `uploads` | Which channels are connected to YouTube; prepare and follow private uploads (you approve each one). |
+| `uv run accc characters` | Characters for kids episodes: create, draw a pose sheet on Kaggle, write a version (you approve each). |
 | `uv run accc --help` | Everything else, including the agent commands (`projects`, `jobs`, `approvals`…). |
 
 ## Development

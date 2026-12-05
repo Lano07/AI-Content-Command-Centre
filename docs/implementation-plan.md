@@ -246,14 +246,44 @@ Added after the first real Short, before Milestone 6, so Shorts look their best 
 SDXL v2 script made sharpened takes on the CPU with a tiny model; takes were chosen and rendered through the API and
 the dashboard. **Still to do with you:** one Short with two takes per scene on Kaggle.
 
-## M5 — Kids animation
+## M5 — Kids animation — built, in review
 
-- Character library with immutable versions (profile, palette, reference images, voice profile, relationships).
-- Consistent-character image workflow; low-compute animation (pans, zooms, pose swaps, compositing).
-- Kids-content checklist and "Made for Kids" setting.
-- Acceptance: one original episode with a consistent character passes review.
+Built after M6 (your order: 6, 5, 7, 8). Facts checked on 5 Dec 2026 (licences, YouTube's kids rules).
 
-## M6 — YouTube private upload — built, in review
+### What was built
+
+- **Characters** (ADR-034): a Characters page and `accc characters`. Each character has versions you approve: look,
+  colours, personality, a Kokoro voice, relationships and its poses. A pose sheet job draws the character in two to
+  four poses side by side on Kaggle (`image.character-sheet`); each pose is cut out of the white background (no model
+  needed). Episodes reuse the approved cut-outs, so a character looks the same everywhere.
+- **Dialogue** (ADR-035): narration v2 speaks lines in different voices; each storyboard scene can name its speaker.
+- **Animated episodes** (ADR-035): storyboard scenes list who is on screen (pose, left/centre/right, slide or pop
+  entrance). Production draws empty backgrounds (landscape, `image.sdxl-scenes` v3) and copies the cut-outs in; the
+  render (`editing.animated-episode`) adds a gentle camera, a sway, a bounce on each speaker's words and the entrances.
+- **Kids rules** (ADR-036): a made-for-kids channel's checklist has five more items only you tick (safe, no promotion,
+  kind, easy to follow, honest), and uploads say "made for kids". The channel template is `channels/kids/`.
+- **Agents:** the Production Manager designs characters and makes episodes; the scriptwriter writes lines for young
+  children; the storyboard artist casts scenes; the quality reviewer checks the kids items.
+
+### Changed from the plan (and why)
+
+- **No IP-Adapter:** its image encoder's model card puts deployed use, commercial or not, out of scope; consistency
+  comes from reusing cut-outs instead (stronger, and free of that question).
+- **No rembg:** its default background-removal model is non-commercial; a flood fill from the sheet's plain edge does
+  the job for drawn characters.
+- **Pose swaps, not mouth shapes:** several aligned pictures per pose would be needed; the speaking bounce carries the
+  dialogue instead (Milestone 8 can add more).
+
+### Acceptance check
+
+In the real dashboard (browser run, no console errors): two characters designed from pose sheets (a stand-in for
+Kaggle supplied the art), their versions approved, a kids request turned into an episode project, a storyboard with
+speakers and a cast, real Kokoro dialogue in three voices, and a real FFmpeg episode that passed every check, with the
+characters where the storyboard put them; the kids checklist on its approval. The render, cut-outs and dialogue are
+also tested on their own (real FFmpeg and Kokoro). **Still to do with you:** draw your first real character on Kaggle
+and make one original episode.
+
+## M6 — YouTube private upload — done
 
 Built before M5 (your choice), so finished Shorts can reach YouTube. Facts checked on 5 Dec 2026; set-up guide:
 `docs/youtube-setup.md`.

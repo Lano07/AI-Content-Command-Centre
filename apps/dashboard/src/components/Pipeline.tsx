@@ -350,7 +350,7 @@ export function PipelineSections({ project, onChanged }: { project: ProjectDetai
           <StoryboardView
             style={storyboard.style}
             negativePrompt={storyboard.negative_prompt}
-            scenes={storyboard.scenes}
+            scenes={storyboard.scenes.map((scene) => ({ ...scene, speakerName: scene.speaker_name }))}
             checks={storyboard.checks}
             notes={storyboard.notes}
           />

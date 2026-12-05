@@ -185,6 +185,23 @@ AI Studio request ──start──> project
   to a project copies it in as an approved `music` file, so job inputs keep their one rule (approved files of the same
   project).
 
+## Kids episodes and characters (Milestone 5)
+
+```
+character ──create──> design project ──pose sheet job (Kaggle)──> sheet + cut-outs ──review──> approved cut-outs
+          ──version (look, colours, voice, poses)──approve──> current version
+storyboard scene: speaker + cast ──produce──> dialogue lines (one voice each) + empty backgrounds
+                                              + cut-outs copied into the episode ──render──> animated episode
+```
+
+- `accc.services.characters` holds characters and their versions (`approve_character`), asks for pose sheets, checks a
+  storyboard's cast (`resolve_cast`: approved characters of the channel, known poses, one character per position) and
+  copies a version's cut-outs into an episode (`cast_into_project`), the way music joins a project (ADR-034).
+- Productions with speakers send `lines` to `voice.kokoro-narration` v2; productions with a cast draw empty
+  backgrounds (landscape by default) and render with `editing.animated-episode` instead of `editing.vertical-short`
+  (ADR-035). Scripts of `episode` projects are not held to the three-minute Shorts limit.
+- `accc.services.editorial.manual_items` adds the five kids items when the channel is made for kids (ADR-036).
+
 ## Publishing to YouTube (Milestone 6)
 
 ```

@@ -124,6 +124,16 @@ export const api = {
       request<T.AssetOut>("POST", `/projects/${projectId}/music`, { library_item_id: libraryItemId }),
   },
 
+  characters: {
+    list: (params: { channel_id?: string; status?: T.CharacterStatus } = {}, o: Signal = {}) =>
+      request<T.CharacterOut[]>("GET", `/characters${query(params)}`, undefined, o),
+    create: (body: T.CharacterCreate) => request<T.CharacterOut>("POST", "/characters", body),
+    update: (id: string, body: T.CharacterUpdate) =>
+      request<T.CharacterOut>("PATCH", `/characters/${id}`, body),
+    drawPoses: (id: string, body: T.PoseSheetRequest) =>
+      request<T.JobOut>("POST", `/characters/${id}/pose-sheets`, body),
+  },
+
   youtube: {
     status: (o: Signal = {}) => request<T.YouTubeStatusOut>("GET", "/youtube", undefined, o),
     signIn: (channelId: string) =>
