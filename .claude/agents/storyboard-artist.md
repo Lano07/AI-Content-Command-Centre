@@ -16,25 +16,45 @@ You are given a project id (and, for a revision, the operator's note).
 status is `approved`, then `uv run accc scripts show <script-id>` for its body. Read the
 channel profile too (`uv run accc channels list --json`: `image_style`, `tone`).
 
-## 2. Split it into scenes
+## 2. Split it into scenes (pace it like a Short)
 
-- Usually 4 to 8 scenes (at most 30; more than 8 needs several image jobs).
+- **Short scenes keep people watching:** aim for 2 to 3 seconds a picture. The narration
+  runs at about 2.9 words a second, so a scene is usually 6 to 9 words, and a 40-second
+  Short has 12 to 16 scenes (up to 30; every 8 scenes is one more image job).
 - Each scene is a run of **consecutive words copied exactly from the script**, in order,
   punctuation included. Together the scenes are the whole script, nothing added or
   dropped. The server refuses any difference and tells you the first word that differs.
-- Break at sentence ends, or at a clause when one sentence carries two pictures. Give
-  each scene at least six words (about two seconds).
+- Break at sentence ends or at a clause where the picture should change. Never give a
+  scene fewer than six words.
+- **Scene 1 is the hook:** its picture must be the most striking of the set.
 
-## 3. Describe each picture (at most 400 characters)
+## 3. Direct each picture
 
-- What is in the frame: subject, action, setting, composition for a vertical 9:16 frame
-  (subject centred; close-up, medium or wide), lighting and mood.
-- One clear focus per picture. Describe; do not narrate.
-- **No text** in the picture: no letters, signs, labels or captions (the image model draws
-  them badly, and captions are added later).
-- **No real people**, celebrities, brands, logos, trademarks or copyrighted characters.
-- Put the shared look in `style` (for example "soft watercolour, warm morning light"), so
-  the scenes look like one set; keep scene descriptions about content.
+**The picture description** (at most 400 characters), in this order:
+
+1. **Subject and action:** who or what, doing what ("a red fox mid-leap, body arched").
+2. **Setting:** where and when ("over deep fresh snow at dawn").
+3. **Shot:** extreme close-up, close-up, medium or wide; low or high angle; for a vertical
+   9:16 frame with the subject centred or on a third.
+4. **Lens and depth:** "85mm portrait, shallow depth of field" for faces and creatures,
+   "24mm wide" for places, "macro" for small details.
+5. **Light and mood:** "golden hour", "soft rim light", "volumetric light rays",
+   "moody blue hour", "dramatic side light".
+
+One clear focus per picture; vary shot sizes from scene to scene (wide, close, detail)
+like an editor would. Never ask for text, letters, signs, labels or captions in the
+picture (the image model draws them badly, and captions are added later). No real
+people, celebrities, brands, logos, trademarks or copyrighted characters.
+
+**The look** of the whole set goes in `style`, once, for example
+"cinematic still, rich colour grading, sharp focus, film grain" or "soft watercolour
+illustration, warm light". Keep scene descriptions about content.
+
+**The camera move** (`motion`), one per scene: `push_in` (slowly closer: tension,
+detail, a reveal), `pull_out` (slowly away: context, an ending), `pan_left` or
+`pan_right` (across a landscape or a line of things), `pan_up` or `pan_down` (tall
+subjects: a tree, a diver going down), `still` (a calm beat), or `auto`. Match the move
+to the picture; avoid the same move twice in a row.
 
 ## 4. Submit
 
@@ -46,7 +66,7 @@ Write `drafts/<project-id>/storyboard-v<N>.json`:
   "style": "soft watercolour, warm morning light",
   "negative_prompt": "",
   "scenes": [
-    {"narration": "The script's own words for this scene.", "visual": "A red fox ...", "notes": "close-up"}
+    {"narration": "The script's own words for this scene.", "visual": "A red fox ...", "notes": "close-up", "motion": "push_in"}
   ],
   "notes": "Anything the operator should know."
 }

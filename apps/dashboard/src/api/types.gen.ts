@@ -579,6 +579,10 @@ export interface QualityReport {
 export interface RenderRequest {
   motion?: ("ken_burns" | "still") | null;
   music_volume_db?: number | null;
+  caption_style?: ("pop" | "classic") | null;
+  transition?: ("fade" | "dip" | "slide" | "zoom" | "cut") | null;
+  grade?: ("cinematic" | "warm" | "cool" | "vivid" | "none") | null;
+  whoosh?: boolean | null;
 }
 
 export interface RequestCreate {
@@ -618,6 +622,7 @@ export interface SceneIn {
   narration: string;
   visual: string;
   notes?: string;
+  motion?: "auto" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "pan_up" | "pan_down" | "still";
 }
 
 export interface SceneOut {
@@ -625,6 +630,14 @@ export interface SceneOut {
   visual: string;
   notes: string;
   words: number;
+  motion: string;
+}
+
+export interface SceneTakesOut {
+  scene: number;
+  visual: string;
+  chosen: string | null;
+  takes: TakeOut[];
 }
 
 export interface ScriptCreate {
@@ -718,6 +731,18 @@ export interface SystemStatusOut {
   providers_enabled: number;
   approval_policy: Record<string, ApprovalRuleOut>;
   limits: Record<string, unknown>;
+}
+
+export interface TakeChoices {
+  choices: Record<string, string>;
+}
+
+export interface TakeOut {
+  asset_id: string;
+  take: number;
+  seed: number | null;
+  status: string;
+  content_url: string;
 }
 
 export type TransportKind = "http_pull" | "folder" | "kaggle_api" | "none";

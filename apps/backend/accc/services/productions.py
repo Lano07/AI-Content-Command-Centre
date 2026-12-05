@@ -28,7 +28,14 @@ from accc.domain.enums import (
 from accc.domain.writing import SCENES_PER_IMAGE_JOB, chunks
 from accc.ids import new_id
 from accc.schemas.core import JobCreate, JobInputIn
-from accc.schemas.pipeline import ProduceRequest, ProductionOut, RenderRequest
+from accc.schemas.pipeline import (
+    ProduceRequest,
+    ProductionOut,
+    RenderRequest,
+    SceneTakesOut,
+    TakeChoices,
+    TakeOut,
+)
 from accc.services import audit
 from accc.services.errors import Conflict, Invalid, NotFound
 from accc.services.jobs import create_job
@@ -43,6 +50,16 @@ IMAGE_WORKFLOWS = {
     ImageSource.PLACEHOLDER: "mock.placeholder-image",
 }
 RENDER_WORKFLOW = "editing.vertical-short"
+#: Render v3 style settings a channel profile (or a render request) may set.
+STYLE_KEYS = (
+    "caption_style",
+    "caption_highlight",
+    "caption_uppercase",
+    "transition",
+    "grade",
+    "whoosh",
+    "whoosh_volume_db",
+)
 #: The renderer refuses videos longer than this (YouTube Shorts last at most 3 minutes).
 LONGEST_VIDEO_SECONDS = 180
 UNFINISHED = {
@@ -163,16 +180,24 @@ def produce(
 
     scenes = storyboard.scenes
     image_jobs: list[Job] = []
+    job_scenes: list[list[int]] = []
     if source == ImageSource.SDXL:
         style = storyboard.style or profile.get("image_style")
         negative = storyboard.negative_prompt or profile.get("negative_prompt")
+        takes = profile.get("takes", 1)
+        sharpen = profile.get("sharpen", True)
         for index, group in enumerate(chunks(scenes, SCENES_PER_IMAGE_JOB)):
             first = index * SCENES_PER_IMAGE_JOB + 1
+            job_scenes.append(list(range(first, first + len(group))))
             parameters: dict[str, Any] = {"scenes": [scene["visual"] for scene in group]}
             if isinstance(style, str) and style:
                 parameters["style"] = style
             if isinstance(negative, str) and negative:
                 parameters["negative_prompt"] = negative
+            if isinstance(takes, int) and not isinstance(takes, bool):
+                parameters["takes"] = takes
+            if isinstance(sharpen, bool):
+                parameters["sharpen"] = sharpen
             image_jobs.append(
                 create_job(
                     session,
@@ -188,6 +213,7 @@ def produce(
             )
     else:
         for number, scene in enumerate(scenes, start=1):
+            job_scenes.append([number])
             image_jobs.append(
                 create_job(
                     session,
@@ -215,6 +241,9 @@ def produce(
             "voice": narration.get("voice"),
             "speed": narration.get("speed"),
             "music_asset_id": music.id if music else None,
+            # Which storyboard scenes each image job draws, and the take chosen per scene.
+            "job_scenes": job_scenes,
+            "choices": {},
         },
         narration_job_id=narration_job.id,
         image_job_ids=[job.id for job in image_jobs],
@@ -284,15 +313,15 @@ def render(
     by_role = {asset.role: asset for asset in narration_files}
     if "narration" not in by_role or "timings" not in by_role:
         raise Conflict("the narration job did not produce narration and timings", code="not_ready")
-    images: list[Asset] = []
     for job_id in production.image_job_ids:
-        job = session.get(Job, job_id)
-        images += [a for a in _approved_outputs(session, job, "image") if a.kind == "image"]
-    if len(images) != len(storyboard.scenes):
-        raise Conflict(
-            f"{len(images)} approved images for {len(storyboard.scenes)} scenes",
-            code="not_ready",
-        )
+        _approved_outputs(session, session.get(Job, job_id), "image")
+    by_scene = scene_takes(session, production, storyboard)
+    images: list[Asset] = []
+    for scene, assets in by_scene.items():
+        picked = chosen_take(production, scene, assets)
+        if picked is None:
+            raise Conflict(f"scene {scene} has no approved image", code="not_ready")
+        images.append(picked)
 
     inputs = [JobInputIn(role="images", asset_id=image.id) for image in images]
     inputs += [
@@ -314,6 +343,13 @@ def render(
     motion = data.motion or profile.get("motion")
     if motion in ("ken_burns", "still"):
         parameters["motion"] = motion
+    # Style (render v3): the request, else the channel profile, else the workflow default.
+    parameters["scene_motions"] = [str(scene.get("motion", "auto")) for scene in storyboard.scenes]
+    requested = data.model_dump(exclude_none=True)
+    for key in STYLE_KEYS:
+        value = requested.get(key, profile.get(key))
+        if value is not None:
+            parameters[key] = value
     volume = data.music_volume_db
     if volume is None:
         volume = profile.get("music_volume_db")
@@ -339,6 +375,101 @@ def render(
         "project",
         project.id,
         {"production_id": production.id, "job_id": job.id},
+    )
+    return production
+
+
+def _job_scenes(production: Production, storyboard: Storyboard) -> list[list[int]]:
+    stored = production.settings.get("job_scenes")
+    if stored:
+        return [list(map(int, numbers)) for numbers in stored]
+    numbers = list(range(1, len(storyboard.scenes) + 1))
+    if production.image_source == ImageSource.PLACEHOLDER:
+        return [[n] for n in numbers]
+    return chunks(numbers, SCENES_PER_IMAGE_JOB)
+
+
+def scene_takes(
+    session: Session, production: Production, storyboard: Storyboard
+) -> dict[int, list[Asset]]:
+    """Every image the production made, by storyboard scene number, first take first."""
+    by_scene: dict[int, list[Asset]] = {n: [] for n in range(1, len(storyboard.scenes) + 1)}
+    for job_id, numbers in zip(
+        production.image_job_ids, _job_scenes(production, storyboard), strict=False
+    ):
+        query = select(Asset).where(Asset.job_id == job_id, Asset.kind == "image")
+        for asset in session.scalars(query):
+            local = int((asset.meta or {}).get("scene", 1))
+            if 1 <= local <= len(numbers):
+                by_scene[numbers[local - 1]].append(asset)
+    for assets in by_scene.values():
+        assets.sort(key=lambda a: (int((a.meta or {}).get("take", 1)), a.filename))
+    return by_scene
+
+
+def chosen_take(production: Production, scene: int, assets: list[Asset]) -> Asset | None:
+    """The take the video uses: the chosen one if approved, else the first approved take."""
+    approved = [asset for asset in assets if asset.status == AssetStatus.APPROVED]
+    choice = (production.settings.get("choices") or {}).get(str(scene))
+    for asset in approved:
+        if asset.id == choice:
+            return asset
+    return approved[0] if approved else None
+
+
+def takes_out(session: Session, production: Production) -> list[SceneTakesOut]:
+    storyboard = get_storyboard(session, production.storyboard_id)
+    result = []
+    for scene, assets in scene_takes(session, production, storyboard).items():
+        picked = chosen_take(production, scene, assets)
+        result.append(
+            SceneTakesOut(
+                scene=scene,
+                visual=str(storyboard.scenes[scene - 1].get("visual", "")),
+                chosen=picked.id if picked else None,
+                takes=[
+                    TakeOut(
+                        asset_id=asset.id,
+                        take=int((asset.meta or {}).get("take", 1)),
+                        seed=(asset.meta or {}).get("seed"),
+                        status=asset.status,
+                        content_url=f"/api/assets/{asset.id}/content",
+                    )
+                    for asset in assets
+                ],
+            )
+        )
+    return result
+
+
+def choose_takes(
+    session: Session, actor: Actor, production_id: str, data: TakeChoices
+) -> Production:
+    """Choose which approved take each scene uses (the others stay, unused)."""
+    production = get_production(session, production_id)
+    if production.status != ProductionStatus.ACTIVE:
+        raise Conflict("this production was replaced by a newer one", code="superseded")
+    storyboard = get_storyboard(session, production.storyboard_id)
+    by_scene = scene_takes(session, production, storyboard)
+    choices = dict(production.settings.get("choices") or {})
+    for key, asset_id in data.choices.items():
+        scene = int(key) if key.isdigit() else 0
+        if scene not in by_scene:
+            raise Invalid(f"there is no scene {key!r} in this storyboard", code="invalid_choice")
+        match = [a for a in by_scene[scene] if a.id == asset_id]
+        if not match or match[0].status != AssetStatus.APPROVED:
+            raise Invalid(
+                f"{asset_id} is not an approved take of scene {scene}", code="invalid_choice"
+            )
+        choices[str(scene)] = asset_id
+    production.settings = {**production.settings, "choices": choices}
+    audit.record(
+        session,
+        actor,
+        "production.takes",
+        "project",
+        production.project_id,
+        {"production_id": production.id, "choices": data.choices},
     )
     return production
 

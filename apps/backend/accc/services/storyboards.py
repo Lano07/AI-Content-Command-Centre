@@ -32,6 +32,8 @@ from accc.services.scripts import current_script, profile_number
 
 #: A scene shorter than this flashes past.
 SHORTEST_SCENE_SECONDS = 1.5
+#: A picture held longer than this slows a Short down.
+LONGEST_SCENE_SECONDS = 4.5
 
 
 def list_storyboards(session: Session, project_id: str) -> list[Storyboard]:
@@ -81,6 +83,20 @@ def _findings(data: StoryboardCreate, counts: list[int], speed: float) -> list[F
                 f"scenes {', '.join(brief)} last under {SHORTEST_SCENE_SECONDS}s each",
             )
         )
+    long = [
+        str(i + 1)
+        for i, count in enumerate(counts)
+        if estimate_seconds(count, speed) > LONGEST_SCENE_SECONDS
+    ]
+    if long:
+        findings.append(
+            Finding(
+                "long_scenes",
+                CheckSeverity.NOTICE,
+                f"scenes {', '.join(long)} last over {LONGEST_SCENE_SECONDS:.0f}s each; Shorts "
+                "feel livelier at 2-3 seconds a picture: consider splitting them",
+            )
+        )
     jobs = math.ceil(len(data.scenes) / SCENES_PER_IMAGE_JOB)
     if jobs > 1:
         findings.append(
@@ -127,7 +143,13 @@ def create_storyboard(
     version = drafts.next_version(session, Storyboard, project.id)
     replaced = drafts.supersede_pending(session, Storyboard, project.id, f"storyboard v{version}")
     scenes = [
-        {"narration": scene.narration, "visual": scene.visual, "notes": scene.notes, "words": n}
+        {
+            "narration": scene.narration,
+            "visual": scene.visual,
+            "notes": scene.notes,
+            "words": n,
+            "motion": scene.motion,
+        }
         for scene, n in zip(data.scenes, counts, strict=True)
     ]
     storyboard = Storyboard(

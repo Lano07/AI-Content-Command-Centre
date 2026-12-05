@@ -33,9 +33,12 @@ from the middle of each scene and look at it:
 ffmpeg -loglevel error -ss <seconds> -i <video file> -frames:v 1 drafts/<project-id>/review/scene-01.png
 ```
 
+The report's `style` shows the captions, transition, grade and camera moves used.
 Check: the picture matches the scene's description and narration; no garbled text,
 extra fingers or distorted faces; captions are readable and do not cover the subject;
-nothing looks like a real person, a brand or a logo.
+nothing looks like a real person, a brand or a logo. If a scene had several takes
+(`uv run accc productions takes <production-id>`) and another take looks clearly better,
+say which, so the operator can choose it and render again.
 
 ## 3. Check the facts
 
