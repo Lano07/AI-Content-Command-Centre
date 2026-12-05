@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     tools_dir: Path = Path("tools")  # isolated tool environments (tools/kokoro)
     models_dir: Path | None = None  # downloaded model files; default <data>/models
     kaggle_username: str | None = None  # your Kaggle username (not a secret) for cloud GPU jobs
+    # YouTube (Milestone 6): your own Google Cloud OAuth client of type "Desktop app".
+    youtube_client_id: str | None = None
+    youtube_client_secret: SecretStr | None = None
 
     secret_key: SecretStr | None = None
     operator_token: SecretStr | None = None
@@ -69,6 +72,7 @@ class Settings(BaseSettings):
     max_job_attempts: int = Field(default=3, ge=1, le=10)
     provider_verification_max_age_days: int = Field(default=180, ge=1, le=730)
     max_upload_bytes: int = Field(default=512 * 1024 * 1024, ge=1024)
+    upload_poll_seconds: int = Field(default=3, ge=1, le=600)  # how often queued uploads start
 
     @field_validator("host")
     @classmethod
@@ -128,6 +132,17 @@ class Settings(BaseSettings):
     @property
     def is_loopback(self) -> bool:
         return self.host in LOOPBACK_HOSTS
+
+    @property
+    def youtube_configured(self) -> bool:
+        secret = self.youtube_client_secret.get_secret_value() if self.youtube_client_secret else ""
+        return bool(self.youtube_client_id and secret and secret != PLACEHOLDER_SECRET)
+
+    @property
+    def youtube_redirect_uri(self) -> str:
+        """Where Google sends the browser after sign-in: the loopback form Google documents
+        for desktop apps. It reaches this server whatever ``host`` it binds to locally."""
+        return f"http://127.0.0.1:{self.port}"
 
     # -- secrets ---------------------------------------------------------------
     def secret_problems(self) -> list[str]:
