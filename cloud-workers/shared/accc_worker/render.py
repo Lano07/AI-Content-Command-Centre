@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -36,7 +37,6 @@ QUALITY = {  # name -> (x264 preset, CRF): lower CRF is better quality and bigge
     "standard": ("veryfast", 21),
     "high": ("medium", 18),
 }
-MOTIONS = ("zoom_in", "zoom_out", "pan_right", "pan_left")
 #: Average glyph width of a bold sans font, as a share of the font size (for line fitting).
 GLYPH_WIDTH = 0.58
 SAFE_WIDTH = 0.9  # captions stay within the middle 90% of the frame
@@ -56,6 +56,16 @@ class RenderSettings:
     scene_words: tuple[int, ...] = ()
     music_volume: float = -18.0  # dB relative to the narration's loudness
     music_ducking: bool = True
+    # Version 3: style. The defaults keep versions 1 and 2 as they were.
+    caption_style: str = "classic"  # or "pop": the spoken word lights up
+    caption_highlight: str = "#FFE500"
+    caption_uppercase: bool = False
+    scene_motions: tuple[str, ...] = ()
+    transition: str = "cut"  # cut | fade | dip | slide | zoom
+    transition_seconds: float = 0.3
+    grade: str = "none"  # none | cinematic | warm | cool | vivid
+    whoosh: bool = False
+    whoosh_volume: float = -20.0  # dB relative to the narration's loudness
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> RenderSettings:
@@ -71,6 +81,15 @@ class RenderSettings:
             scene_words=tuple(int(n) for n in params.get("scene_words") or ()),
             music_volume=float(params.get("music_volume_db", -18.0)),
             music_ducking=bool(params.get("music_ducking", True)),
+            caption_style=str(params.get("caption_style", "classic")),
+            caption_highlight=str(params.get("caption_highlight", "#FFE500")),
+            caption_uppercase=bool(params.get("caption_uppercase", False)),
+            scene_motions=tuple(str(m) for m in params.get("scene_motions") or ()),
+            transition=str(params.get("transition", "cut")),
+            transition_seconds=float(params.get("transition_seconds", 0.3)),
+            grade=str(params.get("grade", "none")),
+            whoosh=bool(params.get("whoosh", False)),
+            whoosh_volume=float(params.get("whoosh_volume_db", -20.0)),
         )
 
 
@@ -133,34 +152,41 @@ def timed_scene_frames(cuts: Sequence[float], total_seconds: float, fps: int) ->
 def music_filtergraph(
     total_seconds: float, gain_db: float, ducking: bool, fade_seconds: float = 1.5
 ) -> str:
-    """Mix the narration (input 0) with a looped music bed (input 1) into [mix].
+    """Mix the narration (input 0) with a looped music bed (input 1) into [mix] (version 2)."""
+    return mix_filtergraph(
+        total_seconds, music_gain=gain_db, ducking=ducking, fade_seconds=fade_seconds
+    )
 
-    The music is turned to ``gain_db``, faded in and out, and (``ducking``) pushed down
-    further while the narration speaks. Both streams become 48 kHz stereo first.
-    """
-    fade_out_start = max(0.0, total_seconds - 2 * fade_seconds)
-    common = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
-    parts = [
-        f"[0:a]{common},apad=whole_dur={total_seconds:.3f}[voice]",
-        f"[1:a]{common},atrim=0:{total_seconds:.3f},asetpts=N/SR/TB,volume={gain_db:.2f}dB,"
-        f"afade=t=in:d={fade_seconds},afade=t=out:st={fade_out_start:.3f}:d={2 * fade_seconds}"
-        "[bed]",
-    ]
-    if ducking:
-        parts += [
-            "[voice]asplit=2[say][key]",
-            "[bed][key]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[ducked]",
-            "[say][ducked]amix=inputs=2:duration=first:normalize=0[mix]",
-        ]
-    else:
-        parts.append("[voice][bed]amix=inputs=2:duration=first:normalize=0[mix]")
-    return ";\n".join(parts) + "\n"
+
+#: Camera moves a storyboard scene can ask for (version 3); "auto" takes the next in turn.
+SCENE_MOTIONS = (
+    "auto",
+    "push_in",
+    "pull_out",
+    "pan_left",
+    "pan_right",
+    "pan_up",
+    "pan_down",
+    "still",
+)
+_AUTO = ("push_in", "pull_out", "pan_right", "pan_left")
+
+
+def scene_motion(index: int, settings: RenderSettings) -> str:
+    """The camera move for image ``index``: the scene's own choice, else the next in turn."""
+    if settings.motion == "still":
+        return "still"
+    chosen = settings.scene_motions[index] if index < len(settings.scene_motions) else "auto"
+    if chosen not in SCENE_MOTIONS or chosen == "auto":
+        return _AUTO[index % len(_AUTO)]
+    return chosen
 
 
 def motion_filter(index: int, frames: int, settings: RenderSettings) -> str:
     """The filter chain for image ``index``: fill the frame, then move."""
     fps = settings.fps
-    if settings.motion == "still":
+    kind = scene_motion(index, settings)
+    if kind == "still":
         return (
             f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
             f"crop={WIDTH}:{HEIGHT},zoompan=z=1:d={frames}:s={WIDTH}x{HEIGHT}:fps={fps},"
@@ -170,15 +196,18 @@ def motion_filter(index: int, frames: int, settings: RenderSettings) -> str:
     w2, h2 = WIDTH * 2, HEIGHT * 2
     span = max(frames - 1, 1)
     centre_x, centre_y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
-    kind = MOTIONS[index % len(MOTIONS)]
-    if kind == "zoom_in":
+    if kind == "push_in":
         z, x, y = f"1+0.15*on/{span}", centre_x, centre_y
-    elif kind == "zoom_out":
+    elif kind == "pull_out":
         z, x, y = f"1.15-0.15*on/{span}", centre_x, centre_y
     elif kind == "pan_right":
         z, x, y = "1.12", f"(iw-iw/zoom)*on/{span}", centre_y
-    else:
+    elif kind == "pan_left":
         z, x, y = "1.12", f"(iw-iw/zoom)*(1-on/{span})", centre_y
+    elif kind == "pan_down":
+        z, x, y = "1.12", centre_x, f"(ih-ih/zoom)*on/{span}"
+    else:  # pan_up
+        z, x, y = "1.12", centre_x, f"(ih-ih/zoom)*(1-on/{span})"
     return (
         f"scale={w2}:{h2}:force_original_aspect_ratio=increase,crop={w2}:{h2},"
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={WIDTH}x{HEIGHT}:fps={fps},setsar=1"
@@ -291,18 +320,292 @@ def build_filtergraph(
     settings: RenderSettings,
     audio_index: int,
     total_seconds: float,
+    *,
+    transition: str | None = None,
+    grade: str = "",
+    ass_file: str | None = None,
 ) -> str:
-    """The complete ``-filter_complex`` graph; outputs are labelled [vout] and [aout]."""
-    parts = [f"[{i}:v]{motion_filter(i, n, settings)}[v{i}]" for i, n in enumerate(frames)]
-    joined = "".join(f"[v{i}]" for i in range(len(frames)))
-    picture = f"{joined}concat=n={len(frames)}:v=1:a=0"
-    texts = [
-        caption_filter(line, f"cap_{i:03d}.txt", "font.ttf") for i, line in enumerate(captions)
+    """The complete ``-filter_complex`` graph; outputs are labelled [vout] and [aout].
+
+    ``transition`` is an FFmpeg ``xfade`` name (None: hard cuts); ``grade`` a filter chain
+    from ``GRADES``; ``ass_file`` styled captions (otherwise ``captions`` are drawn as text).
+    """
+    lengths, offsets, overlap = (
+        transition_plan(frames, settings.fps, settings.transition_seconds)
+        if transition
+        else (list(frames), [], 0)
+    )
+    parts = [
+        f"[{i}:v]{motion_filter(i, n, settings)},format=yuv420p[v{i}]"
+        for i, n in enumerate(lengths)
     ]
-    parts.append(",".join([picture, *texts, "format=yuv420p"]) + "[vout]")
+    if overlap:
+        current = "v0"
+        for k, offset in enumerate(offsets, start=1):
+            duration, at = overlap / settings.fps, offset / settings.fps
+            parts.append(
+                f"[{current}][v{k}]xfade=transition={transition}:duration={duration:.4f}"
+                f":offset={at:.4f}[x{k}]"
+            )
+            current = f"x{k}"
+        picture = f"[{current}]null"
+    else:
+        joined = "".join(f"[v{i}]" for i in range(len(frames)))
+        picture = f"{joined}concat=n={len(frames)}:v=1:a=0"
+    if ass_file:
+        texts = [f"ass={ass_file}:fontsdir=."]
+    else:
+        texts = [
+            caption_filter(line, f"cap_{i:03d}.txt", "font.ttf") for i, line in enumerate(captions)
+        ]
+    chain = [picture, *([grade] if grade else []), *texts, "format=yuv420p"]
+    parts.append(",".join(chain) + "[vout]")
     sound = f"aresample=48000,apad=whole_dur={total_seconds:.3f}"
     parts.append(f"[{audio_index}:a]{sound}[aout]")
     return ";\n".join(parts) + "\n"
+
+
+# -- version 3: transitions, grade, styled captions, sound effects -------------------------
+
+#: Transition names a job may ask for, and the FFmpeg ``xfade`` transition behind each.
+TRANSITIONS: dict[str, str | None] = {
+    "cut": None,
+    "fade": "fade",
+    "dip": "fadeblack",
+    "slide": "smoothleft",
+    "zoom": "zoomin",
+}
+
+#: Colour grades: one consistent look per channel. Captions are drawn after the grade.
+GRADES: dict[str, str] = {
+    "none": "",
+    # Teal shadows, warm highlights, a little contrast, a soft vignette and fine grain.
+    "cinematic": (
+        "eq=contrast=1.08:saturation=1.06:gamma=0.97,"
+        "colorbalance=rs=-0.05:bs=0.06:rh=0.06:bh=-0.05,vignette=angle=PI/5,noise=alls=3:allf=t"
+    ),
+    "warm": "eq=contrast=1.04:saturation=1.08,colorbalance=rm=0.06:bm=-0.05,vignette=angle=PI/6",
+    "cool": "eq=contrast=1.04:saturation=1.02,colorbalance=rm=-0.04:bm=0.06,vignette=angle=PI/6",
+    "vivid": "eq=contrast=1.07:saturation=1.25",
+}
+GRADE_FILTERS = ("eq", "colorbalance", "vignette", "noise")
+
+
+def transition_plan(
+    frames: Sequence[int], fps: int, seconds: float
+) -> tuple[list[int], list[int], int]:
+    """Clip lengths, ``xfade`` offsets and the overlap, all in frames.
+
+    Each transition is centred on its cut, so every scene still becomes fully visible
+    exactly where the narration's timing put it, and the video keeps its length. Returns
+    no overlap (hard cuts) when a scene is too short to blend.
+    """
+    if len(frames) < 2:
+        return list(frames), [], 0
+    overlap = min(round(seconds * fps), min(frames) - 1)
+    overlap -= overlap % 2
+    if overlap < 2:
+        return list(frames), [], 0
+    half = overlap // 2
+    lengths = [n + overlap for n in frames]
+    lengths[0] = frames[0] + half
+    lengths[-1] = frames[-1] + half
+    offsets, elapsed = [], 0
+    for n in frames[:-1]:
+        elapsed += n
+        offsets.append(elapsed - half)
+    return lengths, offsets, overlap
+
+
+def font_family(data: bytes) -> str | None:
+    """The family name inside a TrueType/OpenType font file (for styled captions)."""
+    try:
+        if data[:4] == b"ttcf":
+            return None
+        (tables,) = struct.unpack(">H", data[4:6])
+        for i in range(tables):
+            tag, _, offset, _ = struct.unpack(">4sIII", data[12 + 16 * i : 28 + 16 * i])
+            if tag != b"name":
+                continue
+            _, count, strings = struct.unpack(">HHH", data[offset : offset + 6])
+            found: dict[tuple[int, int], str] = {}
+            for r in range(count):
+                start = offset + 6 + 12 * r
+                platform, _, language, name_id, length, at = struct.unpack(
+                    ">HHHHHH", data[start : start + 12]
+                )
+                if name_id != 1:
+                    continue
+                raw = data[offset + strings + at : offset + strings + at + length]
+                if platform in (0, 3):
+                    found[(platform, language)] = raw.decode("utf-16-be", "ignore")
+                elif platform == 1:
+                    found[(platform, language)] = raw.decode("mac_roman", "ignore")
+            for key in ((3, 0x409), *found):
+                if key in found and found[key].strip():
+                    return found[key].strip()
+    except (struct.error, IndexError):
+        return None
+    return None
+
+
+def caption_words(cues: Sequence[Timed], words: Sequence[Timed] | None) -> list[list[Timed]]:
+    """Each caption's words with their times: from the narration's word timings when they
+    line up one to one, otherwise spread evenly over the caption."""
+    groups = [cue.text.split() for cue in cues]
+    use = words is not None and len(words) == sum(len(group) for group in groups)
+    result: list[list[Timed]] = []
+    index = 0
+    for cue, group in zip(cues, groups, strict=True):
+        if use and words is not None:
+            timed = [
+                Timed(text, words[index + i].start, words[index + i].end)
+                for i, text in enumerate(group)
+            ]
+            index += len(group)
+        else:
+            step = (cue.end - cue.start) / max(1, len(group))
+            timed = [
+                Timed(text, cue.start + i * step, cue.start + (i + 1) * step)
+                for i, text in enumerate(group)
+            ]
+        result.append(timed)
+    return result
+
+
+def _ass_time(seconds: float) -> str:
+    centis = max(0, round(seconds * 100))
+    hours, rest = divmod(centis, 360000)
+    minutes, rest = divmod(rest, 6000)
+    secs, cs = divmod(rest, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{cs:02d}"
+
+
+def _ass_colour(hex_colour: str) -> str:
+    """'#RRGGBB' -> ASS '&H00BBGGRR&' (yellow if the value cannot be read)."""
+    value = hex_colour.strip().lstrip("#")
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", value):
+        value = "FFE500"
+    r, g, b = value[0:2], value[2:4], value[4:6]
+    return f"&H00{b}{g}{r}&".upper()
+
+
+def _ass_text(word: str) -> str:
+    return word.replace("\\", "/").replace("{", "(").replace("}", ")")
+
+
+def ass_captions(groups: Sequence[Sequence[Timed]], settings: RenderSettings, family: str) -> str:
+    """A styled subtitle file (ASS): bold outlined captions in which the spoken word lights up.
+
+    One event per word: the caption stays on screen while its words change colour in
+    turn, so the highlight follows the voice.
+    """
+    size = settings.caption_size
+    outline = max(3, size // 11)
+    if settings.caption_position == "lower":
+        alignment, margin = 2, int(HEIGHT * 0.22)
+    else:
+        alignment, margin = 5, 0
+    highlight = _ass_colour(settings.caption_highlight)
+    max_chars = max(4, int(WIDTH * SAFE_WIDTH / (GLYPH_WIDTH * size)))
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {WIDTH}",
+        f"PlayResY: {HEIGHT}",
+        "WrapStyle: 2",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Pop,{family},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,"
+        f"100,100,0,0,1,{outline},{max(2, outline // 2)},{alignment},60,60,{margin},1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for group in groups:
+        if not group:
+            continue
+        texts = [word.text.upper() if settings.caption_uppercase else word.text for word in group]
+        rows = wrap_caption(" ".join(texts), max_chars)
+        breaks = {len(rows[0].split()) - 1} if len(rows) > 1 else set()
+        for i, word in enumerate(group):
+            end = group[i + 1].start if i + 1 < len(group) else word.end
+            pieces = []
+            for j, text in enumerate(texts):
+                piece = _ass_text(text)
+                if j == i:
+                    piece = f"{{\\1c{highlight}}}{piece}{{\\1c&H00FFFFFF&}}"
+                pieces.append(piece + ("\\N" if j in breaks else " "))
+            line = "".join(pieces).rstrip()
+            lines.append(
+                f"Dialogue: 0,{_ass_time(word.start)},{_ass_time(max(end, word.start + 0.05))},"
+                f"Pop,,0,0,0,,{line}"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def mix_filtergraph(
+    total_seconds: float,
+    *,
+    music_gain: float | None = None,
+    ducking: bool = True,
+    whoosh_gain: float | None = None,
+    whoosh_times: Sequence[float] = (),
+    fade_seconds: float = 1.5,
+) -> str:
+    """Mix the narration (input 0) with a looped music bed and/or a sound effect at each
+    scene change into [mix]. Inputs after the narration: the music (if any), then the
+    effect (if any). Everything becomes 48 kHz stereo first."""
+    common = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+    parts = [f"[0:a]{common},apad=whole_dur={total_seconds:.3f}[voice]"]
+    voice, beds, index = "voice", [], 1
+    if music_gain is not None:
+        fade_out_start = max(0.0, total_seconds - 2 * fade_seconds)
+        parts.append(
+            f"[{index}:a]{common},atrim=0:{total_seconds:.3f},asetpts=N/SR/TB,"
+            f"volume={music_gain:.2f}dB,afade=t=in:d={fade_seconds},"
+            f"afade=t=out:st={fade_out_start:.3f}:d={2 * fade_seconds}[bed]"
+        )
+        index += 1
+        if ducking:
+            parts += [
+                "[voice]asplit=2[say][key]",
+                "[bed][key]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[ducked]",
+            ]
+            voice, beds = "say", ["ducked"]
+        else:
+            beds = ["bed"]
+    if whoosh_gain is not None and whoosh_times:
+        outputs = "".join(f"[w{i}]" for i in range(len(whoosh_times)))
+        parts.append(
+            f"[{index}:a]{common},volume={whoosh_gain:.2f}dB,asplit={len(whoosh_times)}{outputs}"
+        )
+        for i, at in enumerate(whoosh_times):
+            ms = max(0, round(at * 1000))
+            parts.append(f"[w{i}]adelay={ms}|{ms}[d{i}]")
+            beds.append(f"d{i}")
+    labels = "".join(f"[{label}]" for label in [voice, *beds])
+    parts.append(f"{labels}amix=inputs={1 + len(beds)}:duration=first:normalize=0[mix]")
+    return ";\n".join(parts) + "\n"
+
+
+#: The sound effect at each scene change: a short burst of filtered pink noise (made by
+#: FFmpeg on the spot, so there is no licence to check). It peaks about here:
+WHOOSH_PEAK_SECONDS = 0.3
+WHOOSH_FILTER = (
+    "anoisesrc=color=pink:duration=0.7:sample_rate=48000:amplitude=0.6,"
+    "highpass=f=350,lowpass=f=4500,afade=t=in:st=0:d=0.28:curve=exp,"
+    "afade=t=out:st=0.3:d=0.4:curve=exp,aformat=channel_layouts=stereo"
+)
+
+
+def whoosh_times(cuts: Sequence[float]) -> list[float]:
+    """When each scene change's effect starts, so that it peaks on the cut."""
+    return [round(max(0.0, cut - WHOOSH_PEAK_SECONDS), 3) for cut in cuts[1:]]
 
 
 # -- validation ------------------------------------------------------------------------------

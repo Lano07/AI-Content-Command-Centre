@@ -396,3 +396,47 @@ def test_a_version_2_render_times_scenes_and_mixes_music(make_manifest, tmp_path
     with pytest.raises(Exception, match="scene timing") as info:
         vertical_short(bad)
     assert getattr(info.value, "code", "") == "scene_timing_mismatch"
+
+
+@pytest.mark.skipif(
+    not HAS_FFMPEG, reason="FFmpeg with drawtext, zoompan, loudnorm and libx264 is not installed"
+)
+def test_a_version_3_render_has_style(make_manifest, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    media = mock_scene(make_manifest, tmp_path, images=3)
+    timings = timings_from_captions(media["captions"][0], tmp_path / "timings.json")
+    words = json.loads(timings.read_text(encoding="utf-8"))["words"]
+    third = len(words) // 3
+    ctx = context(
+        make_manifest,
+        tmp_path / "render",
+        ToolConfig.from_environment(),
+        key="editing.vertical-short",
+        engine="ffmpeg",
+        parameters={
+            "quality": "draft",
+            "scene_words": [third, third, len(words) - 2 * third],
+            "scene_motions": ["push_in", "pan_up", "auto"],
+            "caption_style": "pop",
+            "transition": "fade",
+            "grade": "cinematic",
+            "whoosh": True,
+        },
+        max_output_bytes=100 * 1024 * 1024,
+    )
+    ctx.inputs = {**media, "timings": [timings], "music": [tone_wav(tmp_path / "music.wav")]}
+    files = vertical_short(ctx)
+    report = json.loads(files[1].path.read_text(encoding="utf-8"))
+    assert report["passed"], report
+    assert report["style"] == {
+        "captions": "pop",
+        "transition": "fade",
+        "grade": "cinematic",
+        "whoosh": True,
+        "motions": ["push_in", "pan_up", "pan_right"],
+    }
+    assert report["whoosh"]["count"] == 2 and report["music"]["relative_db"] == -18
+    assert (ctx.workdir / "captions.ass").read_text(encoding="utf-8").count("Dialogue:") == len(
+        words
+    )
+    # The blends do not move the cuts: the second scene still starts on its first word.
+    assert words[third - 1]["end"] <= report["scenes"][1]["starts_at"] <= words[third]["start"]

@@ -1,0 +1,123 @@
+{
+  "key": "image.sdxl-scenes",
+  "version": 2,
+  "name": "Scene images with SDXL (Kaggle GPU)",
+  "description": "Makes vertical images for a list of scenes with Stable Diffusion XL on a free Kaggle GPU, in a private, headless notebook run. Version 2: up to four takes per scene to choose from, and a sharpening pass that redraws each image at the video's full 1080x1920.",
+  "engine": "diffusers",
+  "capability": "image",
+  "model": "sdxl-base-1.0",
+  "providers": [
+    "kaggle-free"
+  ],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "scenes"
+    ],
+    "properties": {
+      "scenes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "minItems": 1,
+        "maxItems": 8,
+        "description": "One scene per line, in order: what each image should show"
+      },
+      "style": {
+        "type": "string",
+        "maxLength": 300,
+        "default": "cinematic lighting, highly detailed, sharp focus, rich colours, vertical composition",
+        "description": "Added to every scene, so the images look like one set"
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 400,
+        "default": "blurry, low quality, lowres, jpeg artifacts, text, watermark, logo, deformed, extra limbs",
+        "description": "What the images should avoid"
+      },
+      "size": {
+        "enum": [
+          "768x1344",
+          "832x1216",
+          "1024x1024"
+        ],
+        "default": "768x1344",
+        "description": "768x1344 is SDXL's native vertical size; the render fills 1080x1920 from it"
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 50,
+        "default": 28,
+        "description": "More steps: more detail, slower"
+      },
+      "guidance": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 12,
+        "default": 6.5,
+        "description": "How closely to follow the prompt"
+      },
+      "seed": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "default": null,
+        "description": "Leave empty for a random seed (it is recorded with each image)"
+      },
+      "takes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4,
+        "default": 1,
+        "description": "Images per scene to choose from (each take uses more of your Kaggle GPU time)"
+      },
+      "sharpen": {
+        "type": "boolean",
+        "default": true,
+        "description": "Redraw fine detail at the video's full 1080x1920 (about a third more time per image)"
+      },
+      "sharpen_strength": {
+        "type": "number",
+        "minimum": 0.15,
+        "maximum": 0.5,
+        "default": 0.3,
+        "description": "How much the sharpening pass may change: low keeps the picture, high adds more detail"
+      }
+    }
+  },
+  "outputs": [
+    {
+      "role": "images",
+      "media_types": [
+        "image/png"
+      ],
+      "min_count": 1,
+      "max_count": 32
+    }
+  ],
+  "limits": {
+    "max_runtime_seconds": 5400,
+    "max_output_bytes": 314572800
+  },
+  "engine_config": {
+    "executor": "kaggle",
+    "kernel_slug": "accc-scene-images",
+    "accelerator": "NvidiaTeslaT4",
+    "model_repo": "stabilityai/stable-diffusion-xl-base-1.0",
+    "variant": "fp16",
+    "packages": [
+      "diffusers==0.43.0",
+      "transformers>=4.44",
+      "accelerate>=1.0",
+      "safetensors>=0.4"
+    ]
+  }
+}

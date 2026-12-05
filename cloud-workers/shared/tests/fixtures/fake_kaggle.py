@@ -98,15 +98,35 @@ def main(args: list[str]) -> int:
                 "error": {"code": "failed", "message": "ValueError: boom"},
             }
         else:
-            files = []
+            files, images = [], []
+            takes = int(job.get("takes", 1))
+            size = job.get("sharpen") or {"width": job["width"], "height": job["height"]}
             for index in range(len(job["prompts"])):
-                name = f"scene_{index + 1:02d}.png"
-                (destination / name).write_bytes(png())
-                files.append(name)
+                for take in range(takes):
+                    name = (
+                        f"scene_{index + 1:02d}.png"
+                        if takes == 1
+                        else f"scene_{index + 1:02d}_take_{take + 1}.png"
+                    )
+                    (destination / name).write_bytes(png())
+                    files.append(name)
+                    images.append(
+                        {
+                            "file": name,
+                            "scene": index + 1,
+                            "take": take + 1,
+                            "seed": job["seed"] + index + 1000 * take,
+                            "width": size["width"],
+                            "height": size["height"],
+                        }
+                    )
             result = {
                 **_ids(job),
                 "ok": True,
                 "files": files,
+                "images": images,
+                "takes": takes,
+                "sharpen": "done" if job.get("sharpen") else "off",
                 "seed": job["seed"],
                 "gpu": "Tesla T4",
                 "peak_gpu_memory_gb": 9.8,

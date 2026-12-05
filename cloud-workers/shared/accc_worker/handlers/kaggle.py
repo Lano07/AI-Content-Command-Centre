@@ -25,6 +25,8 @@ SIZES = {"768x1344": (768, 1344), "832x1216": (832, 1216), "1024x1024": (1024, 1
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 #: How many finished polls may still show an earlier run's output before giving up.
 STALE_LIMIT = 15
+#: The sharpening pass redraws each image at the video's full size.
+SHARPEN_SIZE = (1080, 1920)
 PHONE_HINT = (
     "On Kaggle, verify your phone number (Settings) so notebooks may use a GPU and the internet"
 )
@@ -60,6 +62,16 @@ def build_job(ctx: JobContext) -> dict[str, Any]:
         "guidance": float(params.get("guidance", 6.5)),
         # A fixed seed makes the run repeatable; it is recorded with every image.
         "seed": random.randint(0, 2**32 - 1) if seed is None else int(seed),  # noqa: S311
+        # Version 2: several takes per scene, and a sharpening pass at the video's full size.
+        "takes": int(params.get("takes", 1)),
+        "sharpen": {
+            "width": SHARPEN_SIZE[0],
+            "height": SHARPEN_SIZE[1],
+            "strength": float(params.get("sharpen_strength", 0.3)),
+            "steps": 30,
+        }
+        if params.get("sharpen", False)
+        else None,
     }
 
 
@@ -157,7 +169,12 @@ def scene_images(ctx: JobContext) -> list[ProducedFile]:
 
     result, output = wait_for_result(ctx, kaggle, job)
     files: list[ProducedFile] = []
-    for index, name in enumerate(result.get("files", [])):
+    listed = result.get("images") or [
+        {"file": name, "scene": i + 1, "take": 1, "seed": int(result.get("seed", job["seed"])) + i}
+        for i, name in enumerate(result.get("files", []))
+    ]
+    for item in listed:
+        name, scene = item.get("file"), int(item.get("scene", 0))
         path = output / str(name)
         if not SAFE_FILENAME.match(str(name)) or not path.is_file():
             raise RetryableJobError(
@@ -166,18 +183,19 @@ def scene_images(ctx: JobContext) -> list[ProducedFile]:
             )
         if path.read_bytes()[:8] != PNG_SIGNATURE:
             raise FatalJobError(f"{name} from Kaggle is not a PNG image", code="kaggle_bad_output")
-        prompt = job["prompts"][index] if index < len(job["prompts"]) else ""
+        prompt = job["prompts"][scene - 1] if 0 < scene <= len(job["prompts"]) else ""
         files.append(
             ProducedFile(
                 path=path,
                 role="images",
                 media_type="image/png",
                 metadata={
-                    "scene": index + 1,
-                    "seed": int(result.get("seed", job["seed"])) + index,
+                    "scene": scene,
+                    "take": int(item.get("take", 1)),
+                    "seed": item.get("seed"),
                     "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-                    "width": job["width"],
-                    "height": job["height"],
+                    "width": int(item.get("width") or job["width"]),
+                    "height": int(item.get("height") or job["height"]),
                     "kaggle_version": version,
                 },
             )
@@ -194,6 +212,8 @@ def scene_images(ctx: JobContext) -> list[ProducedFile]:
             "seconds_installing": seconds.get("install"),
             "seed": result.get("seed"),
             "kaggle_version": version,
+            "takes": result.get("takes", 1),
+            "sharpen": result.get("sharpen", "off"),
         }
     )
     ctx.progress(1.0, f"{len(files)} image(s) from Kaggle")

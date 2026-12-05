@@ -120,7 +120,7 @@ def test_a_production_from_storyboard_to_render_job(flow) -> None:  # type: igno
     production = response.json()
     assert production["stage"] == "render_approval"
     job = flow.get_job(production["render_job_id"])
-    assert job["workflow_id"] == "editing.vertical-short@2"
+    assert job["workflow_id"] == "editing.vertical-short@3"
     assert job["parameters"]["scene_words"] == [9, 5, 9]
     assert job["parameters"]["max_duration_seconds"] == 12  # 9.5 s of narration, rounded up + 2
     roles = [item["role"] for item in job["inputs"]]
@@ -151,7 +151,7 @@ def test_sdxl_productions_draw_eight_scenes_per_job(flow) -> None:  # type: igno
     assert [j["title"] for j in jobs] == ["Scenes 1-8", "Scenes 9-10"]
     assert jobs[1]["parameters"]["scenes"] == ["picture 9", "picture 10"]
     assert jobs[0]["parameters"]["style"] == "watercolour"
-    assert jobs[0]["workflow_id"] == "image.sdxl-scenes@1"
+    assert jobs[0]["workflow_id"] == "image.sdxl-scenes@2"
 
 
 def test_productions_only_follow_current_approved_drafts(flow) -> None:  # type: ignore[no-untyped-def]
