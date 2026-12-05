@@ -82,6 +82,7 @@ function scenesOf(value: unknown): SceneView[] {
       visual: asText(record.visual),
       notes: asText(record.notes),
       words: Number(record.words ?? 0),
+      motion: asText(record.motion) || "auto",
     };
   });
 }

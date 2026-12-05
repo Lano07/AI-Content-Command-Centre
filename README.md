@@ -144,6 +144,11 @@ so put several scenes in one job.
    five things only you can confirm, decide whether it needs YouTube's "altered or synthetic content" label, and
    approve. The project and the request are done.
 
+**Make it look good.** The channel profile sets the style of every Short: captions where the spoken word lights up,
+transitions, a colour grade, soft sounds on scene changes, and how many SDXL **takes** per scene to choose from (see
+[`channels/entertainment/README.md`](channels/entertainment/README.md)). With two or more takes, pick the best one
+per scene on the project page before rendering.
+
 On a project's page you see the whole pipeline (request, script, storyboard, production) and can also produce and
 render yourself. Not connected to Kaggle yet? Set `"image_source": "placeholder"` in the channel profile, or choose
 placeholders on the project page, to try everything with stand-in pictures.

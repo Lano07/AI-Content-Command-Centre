@@ -6,6 +6,7 @@ import type {
   ImageSource,
   ProductionOut,
   ProjectDetailOut,
+  SceneTakesOut,
   ScriptOut,
   SourceOut,
   StoryboardOut,
@@ -180,6 +181,59 @@ function ProduceForm({
   );
 }
 
+/** Several takes per scene: click the one the video should use. */
+export function TakePicker({ productionId }: { productionId: string }) {
+  const loaded = useResource((signal) => api.pipeline.takes(productionId, { signal }), [productionId]);
+  const [scenes, setScenes] = useState<SceneTakesOut[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const current = scenes ?? loaded.data;
+  if (!current || !current.some((scene) => scene.takes.length > 1)) return null;
+
+  async function choose(scene: number, assetId: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      setScenes(await api.pipeline.chooseTakes(productionId, { [String(scene)]: assetId }));
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="takes">
+      <h4>Choose a take for each scene</h4>
+      <p className="hint">The highlighted take goes into the video. Only approved takes can be chosen.</p>
+      {current.map((scene) => (
+        <div key={scene.scene} className="take-row">
+          <p className="muted">
+            Scene {scene.scene}: {scene.visual}
+          </p>
+          <div className="take-options">
+            {scene.takes.map((take) => (
+              <button
+                key={take.asset_id}
+                type="button"
+                className={take.asset_id === scene.chosen ? "take chosen" : "take"}
+                aria-pressed={take.asset_id === scene.chosen}
+                aria-label={`Scene ${scene.scene}, take ${take.take}`}
+                disabled={busy || take.status !== "approved"}
+                onClick={() => choose(scene.scene, take.asset_id)}
+              >
+                <img src={take.content_url} alt="" loading="lazy" />
+                <span>Take {take.take}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <Problem error={error} />
+    </div>
+  );
+}
+
 function ProductionCard({ production, onChanged }: { production: ProductionOut; onChanged: () => void }) {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -227,6 +281,10 @@ function ProductionCard({ production, onChanged }: { production: ProductionOut; 
             </Link>
           ))}
       </p>
+      {production.status === "active" &&
+      ["ready_to_render", "video_rejected", "render_failed"].includes(production.stage) ? (
+        <TakePicker productionId={production.id} />
+      ) : null}
       {production.stage === "video_review" ? (
         <p>
           The video waits for you in <Link to="/approvals">Approvals</Link>, with its editorial checklist.
@@ -256,7 +314,7 @@ export function PipelineSections({ project, onChanged }: { project: ProjectDetai
     approvedBoard.script_id === approvedScript.id &&
     (!active ||
       active.storyboard_id !== approvedBoard.id ||
-      ["failed", "results_rejected", "blocked"].includes(active.stage));
+      ["failed", "results_rejected", "blocked", "video_rejected", "render_failed"].includes(active.stage));
 
   if (project.scripts.length === 0 && project.storyboards.length === 0 && project.requests.length === 0) {
     return null;

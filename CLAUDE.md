@@ -84,6 +84,7 @@ uv run accc scripts wait <script-id>                 # until the operator decide
 uv run accc storyboards create --project <id> --file drafts/<id>/storyboard-v1.json
 uv run accc storyboards produce <storyboard-id> [--music <asset-id>]
 uv run accc productions wait <production-id> --until ready   # then: render, wait --until video
+uv run accc productions takes <production-id>        # takes per scene; --choose 3=<asset-id> (with the operator's OK)
 uv run accc reviews report <video-asset-id> --file drafts/<id>/review/report.json
 uv run accc library list                             # music with licences; `library use <id> --project <id>`
 ```
