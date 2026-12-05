@@ -3,6 +3,10 @@
 The speech itself is made by ``tools/kokoro/synthesize.py`` in its own isolated
 environment. This handler prepares the sentences, runs that script, then joins the
 audio and works out the timing with the standard library (``accc_worker.narration``).
+
+Version 2 also takes ``lines``: dialogue, each line with its own voice (a character's, or
+the narrator's). The lines are spoken in order, with ``line_pause`` between them, and the
+timings say which line each sentence belongs to (Milestone 5).
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from accc_worker.process import run_tool
 from accc_worker.protocol import ProducedFile
 
 TAIL_SECONDS = 0.3
+LINE_PAUSE_SECONDS = 0.5
 
 
 def language_of(voice: str) -> str:
@@ -53,18 +58,33 @@ def narration(ctx: JobContext) -> list[ProducedFile]:
     # resolve(): following the environment's python symlink would leave the environment.
     python, script, model, voices = (p.absolute() for p in (python, script, model, voices))
 
-    sentences = split_sentences(str(params["text"]))
-    if not sentences:
-        raise FatalJobError("the narration text is empty", code="empty_text")
     voice = str(params.get("voice", "af_heart"))
     speed = float(params.get("speed", 1.0))
     pause = float(params.get("sentence_pause", 0.35))
-    ctx.log(f"kokoro: {len(sentences)} sentence(s), voice {voice}, speed {speed}")
+    line_pause = float(params.get("line_pause", LINE_PAUSE_SECONDS))
+    # (sentence, line number, voice, speed) in speaking order.
+    plan: list[tuple[str, int, str, float]] = []
+    if params.get("lines"):
+        for number, line in enumerate(params["lines"]):
+            own_voice = str(line.get("voice") or voice)
+            own_speed = float(line.get("speed") or speed)
+            plan += [(s, number, own_voice, own_speed) for s in split_sentences(str(line["text"]))]
+    else:
+        plan = [(s, 0, voice, speed) for s in split_sentences(str(params.get("text", "")))]
+    if not plan:
+        raise FatalJobError("the narration text is empty", code="empty_text")
+    voice_names = sorted({v for _, _, v, _ in plan})
+    ctx.log(f"kokoro: {len(plan)} sentence(s), voice(s) {', '.join(voice_names)}, speed {speed}")
 
     request = ctx.workdir / "request.json"
     request.write_text(
         json.dumps(
-            {"voice": voice, "lang": language_of(voice), "speed": speed, "chunks": sentences}
+            {
+                "voice": voice,
+                "lang": language_of(voice),
+                "speed": speed,
+                "chunks": [{"text": t, "voice": v, "speed": sp} for t, _, v, sp in plan],
+            }
         ),
         encoding="utf-8",
     )
@@ -103,8 +123,11 @@ def narration(ctx: JobContext) -> list[ProducedFile]:
     samples: array[int] = array("h")
     words: list[Timed] = []
     spans: list[Timed] = []
+    sentence_lines: list[dict[str, object]] = []
     offset = 0.0
-    for index, (sentence, chunk) in enumerate(zip(sentences, result["chunks"], strict=True)):
+    for index, ((sentence, number, own_voice, _), chunk) in enumerate(
+        zip(plan, result["chunks"], strict=True)
+    ):
         pcm = read_wav(out / chunk["file"])
         start, end, gaps = speech_span(pcm)
         shifted = [(offset + a, offset + b) for a, b in gaps]
@@ -112,9 +135,13 @@ def narration(ctx: JobContext) -> list[ProducedFile]:
             sentence.split(), chunk.get("phonemes", ""), offset + start, offset + end, shifted
         )
         spans.append(Timed(sentence, offset + start, offset + end))
+        sentence_lines.append({"line": number, "voice": own_voice})
         samples.extend(pcm.samples)
         offset += pcm.duration
-        gap = pause if index + 1 < len(sentences) else TAIL_SECONDS
+        if index + 1 == len(plan):
+            gap = TAIL_SECONDS
+        else:
+            gap = line_pause if plan[index + 1][1] != number else pause
         samples.extend(array("h", bytes(int(gap * rate) * 2)))
         offset += int(gap * rate) / rate
     ctx.check_cancelled()
@@ -135,8 +162,12 @@ def narration(ctx: JobContext) -> list[ProducedFile]:
             {
                 "duration": round(duration, 3),
                 "voice": voice,
+                "voices": voice_names,
                 "speed": speed,
-                "sentences": [s.to_dict() for s in spans],
+                "sentences": [
+                    {**s.to_dict(), **extra} for s, extra in zip(spans, sentence_lines, strict=True)
+                ],
+                "lines": _line_spans(spans, sentence_lines),
                 "words": [w.to_dict() for w in words],
                 "captions": [c.to_dict() for c in captions],
                 "timing": "sentences exact; words estimated from phoneme length",
@@ -152,7 +183,12 @@ def narration(ctx: JobContext) -> list[ProducedFile]:
             path=audio_path,
             role="narration",
             media_type="audio/wav",
-            metadata={"duration_seconds": round(duration, 3), "voice": voice, "sample_rate": rate},
+            metadata={
+                "duration_seconds": round(duration, 3),
+                "voice": voice,
+                "voices": voice_names,
+                "sample_rate": rate,
+            },
         ),
         ProducedFile(
             path=captions_path,
@@ -167,3 +203,16 @@ def narration(ctx: JobContext) -> list[ProducedFile]:
             metadata={"words": len(words), "sentences": len(spans)},
         ),
     ]
+
+
+def _line_spans(
+    spans: list[Timed], sentence_lines: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """When each line starts and ends, and whose voice speaks it."""
+    lines: dict[int, dict[str, object]] = {}
+    for span, extra in zip(spans, sentence_lines, strict=True):
+        number = int(str(extra["line"]))
+        if number not in lines:
+            lines[number] = {"line": number, "voice": extra["voice"], "start": round(span.start, 3)}
+        lines[number]["end"] = round(span.end, 3)
+    return [lines[n] for n in sorted(lines)]

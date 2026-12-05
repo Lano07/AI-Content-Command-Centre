@@ -114,13 +114,16 @@ def start_request(session: Session, actor: Actor, request_id: str) -> Project:
     item = get_request(session, request_id)
     if item.status != RequestStatus.OPEN:
         raise Conflict(f"only an open request can be started (status: {item.status})")
+    # A channel of episodes (kids animation, Milestone 5) says so in its profile.
+    wanted = (item.channel.profile or {}).get("format")
+    project_format = ProjectFormat.EPISODE if wanted == "episode" else ProjectFormat.SHORT
     project = create_project(
         session,
         actor,
         ProjectCreate(
             channel_id=item.channel_id,
             title=item.title,
-            format=ProjectFormat.SHORT,
+            format=project_format,
             brief=item.brief,
         ),
     )

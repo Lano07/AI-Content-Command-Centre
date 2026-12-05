@@ -94,7 +94,7 @@ Errors raised by the command centre have one shape:
 | `POST /api/requests/{id}/start` | Start a project for an open request. `201`, the project. |
 | `GET`, `POST /api/projects/{id}/sources` | Research sources: `{url, title, publisher, accessed_on, excerpt, notes}`. |
 | `GET`, `POST /api/projects/{id}/scripts`; `GET /api/scripts/{id}` | Script versions: `{title, body, notes, claims: [{text, source_ids}]}`. A new version is checked and waits for review. |
-| `GET`, `POST /api/projects/{id}/storyboards`; `GET /api/storyboards/{id}` | Storyboard versions: `{script_id, style, negative_prompt, scenes: [{narration, visual, notes}], notes}`. Scenes must be the approved script's exact words (`422 scenes_do_not_match_script` with `problems`). |
+| `GET`, `POST /api/projects/{id}/storyboards`; `GET /api/storyboards/{id}` | Storyboard versions: `{script_id, style, negative_prompt, scenes: [{narration, visual, notes, motion, speaker, cast}], notes}`. In episodes, `speaker` is a character id and `cast` lists up to three `{character_id, pose, position, enter, scale, flip}`; each must be an approved character of the channel (`422 invalid_cast`). Scenes must be the approved script's exact words (`422 scenes_do_not_match_script` with `problems`). |
 | `POST /api/storyboards/{id}/produce` | `{images: "sdxl" \| "placeholder", voice, speed, music_asset_id}`: create the narration and image jobs of an approved storyboard. `201`, the production. |
 | `GET /api/projects/{id}/productions`, `GET /api/productions/{id}` | Productions with their `stage` and `stage_message`. |
 | `POST /api/productions/{id}/render` | `{motion, music_volume_db}`: create the render job from the approved results (`409 not_ready` until then). |
@@ -106,6 +106,10 @@ Errors raised by the command centre have one shape:
 | `GET /api/uploads`, `GET /api/uploads/{id}` | Uploads. Filters: `project_id`, `asset_id`, `status`, `limit`. Each has `studio_url` once it is on YouTube. |
 | `POST /api/uploads` | `{asset_id, title, description, tags, category_id}`: prepare a private upload of an approved video with a complete checklist. The audience comes from the channel, the AI label from the checklist, music credits are added. Creates an `upload_private` approval. `201`. Refusals: `409 video_not_approved`, `checklist_incomplete`, `youtube_not_connected`, `reconnect_needed`, `already_uploading`; `422 invalid_metadata` with `problems`. |
 | `POST /api/uploads/{id}/check` | Ask YouTube how the uploaded video is processing. |
+| `GET /api/characters`, `GET /api/characters/{id}` | Characters with every version and `current_version` (the newest approved). Filters: `channel_id`, `status`. |
+| `POST /api/characters` | `{channel_id, name, description}`: a new character and its design project. `201`; `409 character_exists`. |
+| `POST /api/characters/{id}/pose-sheets` | `{poses: [2-4], takes, style, seed, description}`: an `image.character-sheet` job in the design project (it waits for approval). `201`, the job. |
+| `POST /api/characters/{id}/versions` | `{description, personality, palette, voice, relationships, poses: [{name, asset_id}], notes}`: a new version from approved cut-outs (role `character`) of its design project. It waits for review (`approve_character`). `201`. |
 
 `POST /api/jobs` answers with the job's status:
 
@@ -131,6 +135,7 @@ Errors raised by the command centre have one shape:
 | `DELETE /api/channels/{id}/youtube` | Disconnect: withdraws the sign-in at Google and forgets it (`204`). |
 | `POST /api/uploads/{id}/retry` | Try a `failed` upload again (its approval still stands). |
 | `POST /api/uploads/{id}/cancel` | Cancel an upload that waits for approval, is queued or failed. |
+| `PATCH /api/characters/{id}` | `{status: "active" \| "retired"}`: retire a character, or bring it back. |
 
 ### Worker only (protocol `accc.job/1`)
 

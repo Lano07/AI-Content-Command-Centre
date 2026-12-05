@@ -101,6 +101,18 @@ The Kaggle CLI environment (kaggle 2.2.5, Apache-2.0, with `six`, MIT, which kag
 is pinned by `tools/kaggle/uv.lock`. On Kaggle, the notebook installs diffusers 0.43.0 (Apache-2.0) and its helpers
 (transformers, accelerate, safetensors: Apache-2.0), keeping Kaggle's own torch.
 
+## Considered for characters and not used (Milestone 5, checked 5 Dec 2026)
+
+| Tool | Why not | Source |
+| :- | :- | :- |
+| IP-Adapter for SDXL (keeps a character's look across pictures) | Weights and code are Apache-2.0, but the image encoder it needs (LAION CLIP ViT-H-14, MIT) says on its model card that "any deployed use case of the model - whether commercial or not - is currently out of scope": at best `conditional` | [h94/IP-Adapter](https://huggingface.co/h94/IP-Adapter), [CLIP-ViT-H-14](https://huggingface.co/laion/CLIP-ViT-H-14-laion2B-s32B-b79K) |
+| IP-Adapter FaceID variants | Use InsightFace models, which are for non-commercial research only | [InsightFace](https://github.com/deepinsight/insightface) |
+| rembg (background removal) | Its default model, BRIA RMBG-2.0, is CC BY-NC 4.0 (commercial use needs a paid agreement); a flood fill from a pose sheet's plain edge needs no model at all | [rembg](https://github.com/danielgatis/rembg), [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) |
+
+Characters instead are drawn by SDXL (already in the registry, commercial use allowed) as one pose sheet and reused
+(ADR-034). Kokoro voices: the better-graded English voices of [VOICES.md](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+(Apache-2.0 weights); Kokoro has no children's voices.
+
 ## Publishing services
 
 Not compute providers (nothing runs there), but they must stay free all the same.

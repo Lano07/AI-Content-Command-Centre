@@ -1,7 +1,7 @@
 // Generated from the command centre's API schema by `uv run python -m accc.api.typescript`.
 // Do not edit by hand: change the Pydantic schemas, then regenerate.
 
-export type ApprovalAction = "run_generation" | "accept_result" | "delete_project" | "delete_asset" | "upload_private" | "publish_public" | "schedule_publish" | "connect_account" | "enable_trial_provider" | "approve_script" | "approve_storyboard";
+export type ApprovalAction = "run_generation" | "accept_result" | "delete_project" | "delete_asset" | "upload_private" | "publish_public" | "schedule_publish" | "connect_account" | "enable_trial_provider" | "approve_script" | "approve_storyboard" | "approve_character";
 
 export interface ApprovalDecision {
   decision: "approve" | "reject";
@@ -65,6 +65,27 @@ export interface AuditEventOut {
   details: Record<string, unknown>;
 }
 
+/** A character on screen in a scene (Milestone 5). */
+export interface CastIn {
+  character_id: string;
+  pose: string;
+  position?: "left" | "centre" | "right";
+  enter?: "none" | "slide" | "pop";
+  scale?: number;
+  flip?: boolean;
+}
+
+export interface CastOut {
+  character_id: string;
+  character: string;
+  version: number;
+  pose: string;
+  position: string;
+  enter: string;
+  scale: number;
+  flip: boolean;
+}
+
 export interface CategoryOut {
   id: number;
   name: string;
@@ -109,6 +130,62 @@ export interface ChannelUpdate {
   archived?: boolean | null;
 }
 
+export interface CharacterCreate {
+  channel_id: string;
+  name: string;
+  /** What the character looks like */
+  description: string;
+}
+
+export interface CharacterOut {
+  id: string;
+  channel_id: string;
+  name: string;
+  slug: string;
+  design_project_id: string;
+  status: CharacterStatus;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  current_version: number | null;
+  versions: CharacterVersionOut[];
+}
+
+export type CharacterStatus = "active" | "retired";
+
+export interface CharacterUpdate {
+  status: CharacterStatus;
+}
+
+export interface CharacterVersionCreate {
+  description: string;
+  personality?: string;
+  palette?: Colour[];
+  voice?: VoiceProfile;
+  relationships?: Relationship[];
+  poses: PoseIn[];
+  notes?: string;
+}
+
+export interface CharacterVersionOut {
+  id: string;
+  character_id: string;
+  version: number;
+  description: string;
+  personality: string;
+  palette: ColourOut[];
+  voice: VoiceOut;
+  relationships: RelationshipOut[];
+  poses: PoseOut[];
+  notes: string;
+  checks: CheckOut[];
+  status: DraftStatus;
+  approval_id: string | null;
+  created_by: string;
+  created_at: string;
+  decided_at: string | null;
+}
+
 export interface CheckOut {
   code: string;
   severity: CheckSeverity;
@@ -144,6 +221,18 @@ export interface ClaimRequest {
   providers: string[];
   engines: string[];
   protocol: string;
+}
+
+export interface Colour {
+  /** In words, for the image model */
+  name: string;
+  /** For people: #RRGGBB */
+  hex: string;
+}
+
+export interface ColourOut {
+  name: string;
+  hex: string;
 }
 
 export type CommercialUse = "allowed" | "conditional" | "non_commercial" | "unknown";
@@ -454,6 +543,26 @@ export interface PolicyReasonOut {
   message: string;
 }
 
+export interface PoseIn {
+  name: string;
+  asset_id: string;
+}
+
+export interface PoseOut {
+  name: string;
+  asset_id: string;
+  content_url: string;
+}
+
+/** Ask SDXL (on Kaggle) to draw the character in a few poses, side by side. */
+export interface PoseSheetRequest {
+  poses: string[];
+  description?: string | null;
+  style?: string;
+  takes?: number;
+  seed?: number | null;
+}
+
 export interface ProduceRequest {
   images?: ImageSource | null;
   voice?: string | null;
@@ -509,7 +618,7 @@ export interface ProjectDetailOut {
   productions: ProductionOut[];
 }
 
-export type ProjectFormat = "short" | "episode" | "clip" | "other";
+export type ProjectFormat = "short" | "episode" | "clip" | "other" | "character";
 
 export interface ProjectOut {
   id: string;
@@ -581,6 +690,17 @@ export interface QualityReport {
   findings?: Finding[];
 }
 
+export interface Relationship {
+  character_id: string;
+  /** For example "best friend" */
+  relation: string;
+}
+
+export interface RelationshipOut {
+  character_id: string;
+  relation: string;
+}
+
 export interface RenderRequest {
   motion?: ("ken_burns" | "still") | null;
   music_volume_db?: number | null;
@@ -628,6 +748,8 @@ export interface SceneIn {
   visual: string;
   notes?: string;
   motion?: "auto" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "pan_up" | "pan_down" | "still";
+  speaker?: string | null;
+  cast?: CastIn[];
 }
 
 export interface SceneOut {
@@ -636,6 +758,9 @@ export interface SceneOut {
   notes: string;
   words: number;
   motion: string;
+  speaker: string | null;
+  speaker_name: string | null;
+  cast: CastOut[];
 }
 
 export interface SceneTakesOut {
@@ -813,6 +938,16 @@ export interface ValidationError {
   type: string;
   input?: unknown;
   ctx?: Record<string, unknown>;
+}
+
+export interface VoiceOut {
+  voice: string;
+  speed: number;
+}
+
+export interface VoiceProfile {
+  voice?: "af_heart" | "af_bella" | "af_nicole" | "af_sarah" | "af_aoede" | "af_kore" | "am_michael" | "am_fenrir" | "am_puck" | "bf_emma" | "bf_isabella" | "bm_george" | "bm_fable" | "bm_lewis";
+  speed?: number;
 }
 
 export interface WorkerAck {

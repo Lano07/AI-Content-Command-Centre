@@ -493,3 +493,51 @@ class Upload(TimestampMixin, Base):
     error_code: Mapped[str | None] = mapped_column(String(64), default=None)
     error_message: Mapped[str | None] = mapped_column(Text, default=None)
     created_by: Mapped[str] = mapped_column(String(80))
+
+
+# -- characters (Milestone 5) ----------------------------------------------------------------
+
+
+class Character(TimestampMixin, Base):
+    """A recurring character of a channel. Its look, voice and poses live in its versions."""
+
+    __tablename__ = "characters"
+    __table_args__ = (UniqueConstraint("channel_id", "slug"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    slug: Mapped[str] = mapped_column(String(64))
+    # Where the character's pose sheets are drawn: a project of format "character".
+    design_project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"))
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    created_by: Mapped[str] = mapped_column(String(80))
+
+
+class CharacterVersion(Base):
+    """One version of a character. A version never changes once written (ADR-034)."""
+
+    __tablename__ = "character_versions"
+    __table_args__ = (UniqueConstraint("character_id", "version"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    character_id: Mapped[str] = mapped_column(ForeignKey("characters.id"), index=True)
+    version: Mapped[int]
+    # What the character looks like, in words an image model can draw.
+    description: Mapped[str] = mapped_column(Text)
+    personality: Mapped[str] = mapped_column(Text, default="")
+    # [{"name": "sunny orange", "hex": "#FFA500"}]
+    palette: Mapped[list[Any]] = mapped_column(default=list)
+    # {"voice": "af_bella", "speed": 1.0}
+    voice: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # [{"character_id": "chr_...", "relation": "best friend"}]
+    relationships: Mapped[list[Any]] = mapped_column(default=list)
+    # [{"name": "waving", "asset_id": "ast_..."}]: approved cut-outs from the design project.
+    poses: Mapped[list[Any]] = mapped_column(default=list)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    checks: Mapped[list[Any]] = mapped_column(default=list)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    approval_id: Mapped[str | None] = mapped_column(ForeignKey("approvals.id"), default=None)
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)

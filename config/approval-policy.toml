@@ -1,7 +1,7 @@
 # Which actions need your approval in the dashboard.
 #
-# Three actions can be switched off: run_generation, approve_script and
-# approve_storyboard. Every other action is locked: accept_result,
+# Four actions can be switched off: run_generation, approve_script,
+# approve_storyboard and approve_character. Every other action is locked: accept_result,
 # delete_project, delete_asset, upload_private, publish_public,
 # schedule_publish, connect_account and enable_trial_provider always need you.
 # Setting a locked action to false stops the command centre from starting.
@@ -19,3 +19,7 @@ note = "Approve each script version before a storyboard is made from it."
 [approve_storyboard]
 required = true
 note = "Approve each storyboard version before narration and images are made from it."
+
+[approve_character]
+required = true
+note = "Approve each character version (look, palette, voice, poses) before episodes use it."

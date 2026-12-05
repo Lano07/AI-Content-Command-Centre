@@ -33,6 +33,7 @@ class ProjectFormat(StrEnum):
     EPISODE = "episode"
     CLIP = "clip"
     OTHER = "other"
+    CHARACTER = "character"  # where a character's pose sheets are drawn (Milestone 5)
 
 
 class ProjectStatus(StrEnum):
@@ -124,6 +125,7 @@ class ApprovalAction(StrEnum):
     ENABLE_TRIAL_PROVIDER = "enable_trial_provider"
     APPROVE_SCRIPT = "approve_script"
     APPROVE_STORYBOARD = "approve_storyboard"
+    APPROVE_CHARACTER = "approve_character"
 
 
 class ApprovalStatus(StrEnum):
@@ -213,3 +215,11 @@ class UploadStatus(StrEnum):
     FAILED = "failed"  # gave up; the message says why, and the operator may retry
     REJECTED = "rejected"  # the operator said no
     CANCELLED = "cancelled"
+
+
+# -- characters (Milestone 5) -----------------------------------------------------------
+
+
+class CharacterStatus(StrEnum):
+    ACTIVE = "active"
+    RETIRED = "retired"  # kept for the record and old episodes; not offered for new ones

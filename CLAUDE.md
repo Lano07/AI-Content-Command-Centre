@@ -47,7 +47,7 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
 | `tools/kokoro/` | Isolated environment for Kokoro narration (pinned by its own `uv.lock`; never import it from `accc`) |
 | `tools/kaggle/` | Isolated Kaggle CLI for image jobs on Kaggle's free GPUs (`accc_worker/remote/` holds the script run there) |
 | `workflows/<engine>/<name>.vN.json` | Versioned workflow definitions; immutable once registered |
-| `channels/`, `creative-library/` | Channel profile templates (`channels/entertainment/`); how the music library works |
+| `channels/`, `creative-library/` | Channel profile templates (`channels/entertainment/`, `channels/kids/`); how the music library works |
 | `.claude/skills/`, `.claude/agents/` | `command-centre` and `production-manager` skills; `scriptwriter`, `storyboard-artist`, `quality-reviewer` subagents |
 | `drafts/` | Git-ignored: JSON drafts the agent writes before submitting them (`--file`) |
 | `tests/e2e/` | End-to-end test: real server, CLI and worker processes |
@@ -89,11 +89,13 @@ uv run accc productions wait <production-id> --until ready   # then: render, wai
 uv run accc productions takes <production-id>        # takes per scene; --choose 3=<asset-id> (with the operator's OK)
 uv run accc reviews report <video-asset-id> --file drafts/<id>/review/report.json
 uv run accc library list                             # music with licences; `library use <id> --project <id>`
+uv run accc characters list --channel <id>            # kids: the cast; also create, draw, version (operator approves)
 uv run accc youtube status                           # which channels are connected (read only)
 uv run accc uploads prepare --asset <approved-video-id> --file drafts/<id>/upload.json   # then: uploads wait <id>
 ```
 
-A storyboard's scenes must be the approved script's exact words. The editorial checklist and every approval are the
+A storyboard's scenes must be the approved script's exact words; in kids episodes each scene may name a `speaker` and
+a `cast` of approved characters (ADR-034, ADR-035). The editorial checklist and every approval are the
 operator's; the agent only reports. A prepared upload waits for the operator's approval; YouTube tokens live in the
 operator's credential store and never reach the agent (docs/youtube-setup.md).
 

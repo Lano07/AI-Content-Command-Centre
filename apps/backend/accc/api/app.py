@@ -22,6 +22,7 @@ from accc.api.routes import (
     assets,
     audit,
     channels,
+    characters,
     jobs,
     library,
     pipeline,
@@ -129,6 +130,7 @@ def create_app(settings: Settings | None = None, *, runtime: Runtime | None = No
         pipeline,
         library,
         publishing,
+        characters,
     ):
         app.include_router(module.router, prefix="/api")
     mount_dashboard(app, settings.dashboard_path)

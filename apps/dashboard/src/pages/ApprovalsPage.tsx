@@ -2,7 +2,8 @@ import { type ReactNode, useCallback, useState } from "react";
 import { api } from "../api/endpoints";
 import type { ApprovalOut } from "../api/types.gen";
 import { AssetPreview, type PreviewAsset } from "../components/AssetPreview";
-import { type CheckView, type ClaimView, type SceneView, ScriptView, StoryboardView } from "../components/Drafts";
+import { CharacterVersionView } from "../components/Characters";
+import { type CheckView, Checks, type ClaimView, type SceneView, ScriptView, StoryboardView } from "../components/Drafts";
 import { EditorialChecklist } from "../components/EditorialChecklist";
 import {
   Badge,
@@ -83,6 +84,11 @@ function scenesOf(value: unknown): SceneView[] {
       notes: asText(record.notes),
       words: Number(record.words ?? 0),
       motion: asText(record.motion) || "auto",
+      speakerName: asText(record.speaker_name),
+      cast: asArray(record.cast).map((member) => {
+        const m = asRecord(member);
+        return { character: asText(m.character), pose: asText(m.pose), position: asText(m.position) };
+      }),
     };
   });
 }
@@ -178,6 +184,29 @@ function ApprovalDetails({
               <KeyValues items={metrics.map(([key, value]): [string, ReactNode] => [key, asText(value)])} />
             </>
           ) : null}
+        </>
+      );
+    }
+    case "approve_character": {
+      const voice = asRecord(details.voice);
+      return (
+        <>
+          <CharacterVersionView
+            version={{
+              description: asText(details.description),
+              personality: asText(details.personality),
+              palette: asArray(details.palette).map((c) => ({ name: asText(asRecord(c).name), hex: asText(asRecord(c).hex) })),
+              voice: { voice: asText(voice.voice), speed: Number(voice.speed ?? 1) },
+              relationships: asArray(details.relationships).map((r) => ({
+                name: asText(asRecord(r).name),
+                relation: asText(asRecord(r).relation),
+              })),
+              poses: asArray(details.poses).map((pose) => ({ name: asText(asRecord(pose).name), assetId: asText(asRecord(pose).id) })),
+              notes: asText(details.notes),
+            }}
+          />
+          <h3>Checks</h3>
+          <Checks checks={checksOf(details.checks)} empty="No concerns." />
         </>
       );
     }

@@ -1,0 +1,21 @@
+{
+  "format": "episode",
+  "aspect": "landscape",
+  "tone": "gentle, warm and playful; short sentences; every episode ends kindly",
+  "audience_notes": "children aged 3 to 6; simple words, one idea per episode, no scary moments",
+  "max_seconds": 180,
+  "voice": "bf_emma",
+  "speed": 0.95,
+  "image_source": "sdxl",
+  "image_style": "children's picture book illustration, flat bright colours, soft shapes, friendly",
+  "negative_prompt": "scary, dark, violent, realistic photo, text, watermark, logo, deformed",
+  "character_style": "children's picture book illustration, flat bright colours, thick clean dark outlines, simple shapes, friendly",
+  "takes": 1,
+  "sharpen": true,
+  "caption_style": "none",
+  "transition": "fade",
+  "grade": "warm",
+  "whoosh": false,
+  "music_volume_db": -20,
+  "banned_topics": ["danger stunts", "brands and toys to buy", "anything frightening"]
+}

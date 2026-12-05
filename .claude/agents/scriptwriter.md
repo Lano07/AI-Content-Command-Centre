@@ -46,6 +46,17 @@ Keep the `src_...` ids it prints. A fact you cannot source does not go in the sc
   ("scientists think"); nothing misleading, no medical or money advice, no real people's
   private lives.
 
+### Kids episodes (channels made for kids)
+
+- Write for young children: short sentences, simple words, one gentle idea, a clear
+  beginning, middle and end, and a kind ending. Nothing frightening, unsafe to copy,
+  mean-spirited or promotional (no products, brands or "subscribe").
+- Write it as lines: narration and dialogue, one speaker per sentence or two, so the
+  storyboard can give each line to a character. Name the cast and who says what in the
+  script's `notes` (the body holds only the spoken words, no names or stage directions).
+- Use the channel's characters (`uv run accc characters list --channel <id> --json`) as
+  their personalities and relationships describe them.
+
 ## 4. Submit
 
 Write `drafts/<project-id>/script-v<N>.json`:

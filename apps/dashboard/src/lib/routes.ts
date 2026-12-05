@@ -12,6 +12,7 @@ export type Route =
   | { page: "providers" }
   | { page: "videos" }
   | { page: "library" }
+  | { page: "characters" }
   | { page: "audit" }
   | { page: "not_found"; path: string };
 
@@ -25,6 +26,7 @@ const FIXED: Record<string, Route> = {
   "/providers": { page: "providers" },
   "/videos": { page: "videos" },
   "/library": { page: "library" },
+  "/characters": { page: "characters" },
   "/audit": { page: "audit" },
 };
 

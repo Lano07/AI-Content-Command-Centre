@@ -1,0 +1,334 @@
+{
+  "key": "editing.animated-episode",
+  "version": 1,
+  "name": "Animated episode (characters over backgrounds)",
+  "description": "Makes an animated episode on your computer's CPU with FFmpeg: each scene's background drifts gently, the scene's characters (transparent cut-outs) stand at left, centre or right, sway a little, and bounce in time with their own words; they can slide or pop in. Narration or dialogue, music, transitions and a colour grade as in a Short. Landscape 1920x1080 or vertical 1080x1920. Every export is checked.",
+  "engine": "ffmpeg",
+  "capability": "editing",
+  "providers": [
+    "local-cpu"
+  ],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "scene_cast"
+    ],
+    "properties": {
+      "aspect": {
+        "enum": [
+          "landscape",
+          "vertical"
+        ],
+        "default": "landscape",
+        "description": "landscape: a 1920x1080 episode; vertical: a 1080x1920 Short"
+      },
+      "scene_cast": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 60,
+        "description": "Who stands in each scene, one list per scene: [{\"character\": 0, \"position\": \"left\", \"enter\": \"slide\", \"speaking\": true}]; character is the index of a characters input",
+        "items": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "character"
+            ],
+            "properties": {
+              "character": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 59
+              },
+              "position": {
+                "enum": [
+                  "left",
+                  "centre",
+                  "right"
+                ],
+                "default": "centre"
+              },
+              "enter": {
+                "enum": [
+                  "none",
+                  "slide",
+                  "pop"
+                ],
+                "default": "none"
+              },
+              "speaking": {
+                "type": "boolean",
+                "default": false
+              },
+              "scale": {
+                "type": "number",
+                "minimum": 0.4,
+                "maximum": 1.6,
+                "default": 1.0
+              },
+              "flip": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        }
+      },
+      "motion_amount": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 0.2,
+        "default": 0.05,
+        "description": "How far the camera drifts over each background (0.05 is gentle; 0.15 is a Short's push)"
+      },
+      "motion": {
+        "enum": [
+          "ken_burns",
+          "still"
+        ],
+        "default": "ken_burns",
+        "description": "ken_burns: slow zooms and pans; still: no movement"
+      },
+      "fps": {
+        "enum": [
+          24,
+          25,
+          30
+        ],
+        "default": 30,
+        "description": "Frames per second"
+      },
+      "quality": {
+        "enum": [
+          "draft",
+          "standard",
+          "high"
+        ],
+        "default": "standard",
+        "description": "draft renders fastest; high looks best and takes longest"
+      },
+      "caption_size": {
+        "type": "integer",
+        "minimum": 32,
+        "maximum": 120,
+        "default": 72,
+        "description": "Caption text size in pixels"
+      },
+      "caption_position": {
+        "enum": [
+          "upper",
+          "middle",
+          "lower"
+        ],
+        "default": "upper",
+        "description": "Where captions go: upper keeps them clear of the characters"
+      },
+      "loudness_lufs": {
+        "type": "number",
+        "minimum": -24,
+        "maximum": -9,
+        "default": -14,
+        "description": "Target loudness (YouTube plays at -14 LUFS)"
+      },
+      "max_duration_seconds": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 1200,
+        "default": 600,
+        "description": "The longest video allowed (episodes may run to 20 minutes)"
+      },
+      "end_padding_seconds": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 3,
+        "default": 0.5,
+        "description": "Seconds of picture after the narration ends"
+      },
+      "scene_words": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "minItems": 1,
+        "maxItems": 60,
+        "description": "Narration words each image covers, in order (needs the timings input)"
+      },
+      "music_volume_db": {
+        "type": "number",
+        "default": -18,
+        "minimum": -40,
+        "maximum": -6,
+        "description": "Music level below the narration, in dB (needs a music input)"
+      },
+      "music_ducking": {
+        "type": "boolean",
+        "default": true,
+        "description": "Turn the music down further while the narration speaks"
+      },
+      "caption_style": {
+        "type": "string",
+        "enum": [
+          "none",
+          "pop",
+          "classic"
+        ],
+        "default": "none",
+        "description": "Burned-in captions: none (young viewers mostly cannot read them; YouTube's own subtitles still work), pop or classic"
+      },
+      "caption_highlight": {
+        "type": "string",
+        "pattern": "^#[0-9A-Fa-f]{6}$",
+        "default": "#FFE500",
+        "description": "Colour of the spoken word in pop captions (#RRGGBB)"
+      },
+      "caption_uppercase": {
+        "type": "boolean",
+        "default": false,
+        "description": "Write pop captions in capitals"
+      },
+      "scene_motions": {
+        "type": "array",
+        "maxItems": 60,
+        "items": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "push_in",
+            "pull_out",
+            "pan_left",
+            "pan_right",
+            "pan_up",
+            "pan_down",
+            "still"
+          ]
+        },
+        "description": "Camera move for each image, in order (auto: the next in turn)"
+      },
+      "transition": {
+        "type": "string",
+        "enum": [
+          "fade",
+          "dip",
+          "slide",
+          "zoom",
+          "cut"
+        ],
+        "default": "fade",
+        "description": "Between scenes: fade, dip (through black), slide, zoom, or cut"
+      },
+      "transition_seconds": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 1.0,
+        "default": 0.3,
+        "description": "How long each transition takes, centred on the cut"
+      },
+      "grade": {
+        "type": "string",
+        "enum": [
+          "cinematic",
+          "warm",
+          "cool",
+          "vivid",
+          "none"
+        ],
+        "default": "warm",
+        "description": "Colour grade: one consistent look for the channel"
+      },
+      "whoosh": {
+        "type": "boolean",
+        "default": false,
+        "description": "A soft sound at each scene change"
+      },
+      "whoosh_volume_db": {
+        "type": "number",
+        "minimum": -40,
+        "maximum": -6,
+        "default": -20,
+        "description": "Scene-change sound level below the narration, in dB"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "role": "backgrounds",
+      "media_types": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ],
+      "min_count": 1,
+      "max_count": 60
+    },
+    {
+      "role": "characters",
+      "media_types": [
+        "image/png"
+      ],
+      "min_count": 1,
+      "max_count": 60
+    },
+    {
+      "role": "narration",
+      "media_types": [
+        "audio/wav",
+        "audio/mpeg"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    },
+    {
+      "role": "captions",
+      "media_types": [
+        "application/x-subrip"
+      ],
+      "min_count": 0,
+      "max_count": 1
+    },
+    {
+      "role": "timings",
+      "media_types": [
+        "application/json"
+      ],
+      "min_count": 0,
+      "max_count": 1
+    },
+    {
+      "role": "music",
+      "media_types": [
+        "audio/wav",
+        "audio/mpeg"
+      ],
+      "min_count": 0,
+      "max_count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "role": "video",
+      "media_types": [
+        "video/mp4"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    },
+    {
+      "role": "report",
+      "media_types": [
+        "application/json"
+      ],
+      "min_count": 1,
+      "max_count": 1
+    }
+  ],
+  "limits": {
+    "max_runtime_seconds": 7200,
+    "max_output_bytes": 536870912
+  },
+  "engine_config": {}
+}

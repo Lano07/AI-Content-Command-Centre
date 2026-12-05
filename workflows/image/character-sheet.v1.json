@@ -1,0 +1,122 @@
+{
+  "key": "image.character-sheet",
+  "version": 1,
+  "name": "Character pose sheet with SDXL (Kaggle GPU)",
+  "description": "Draws one character in two to four poses side by side on a plain white background with Stable Diffusion XL on a free Kaggle GPU, then cuts each pose out of the background as a transparent PNG. Drawing every pose in one picture keeps them the same character; reusing the cut-outs keeps the character the same in every episode.",
+  "engine": "diffusers",
+  "capability": "image",
+  "model": "sdxl-base-1.0",
+  "providers": [
+    "kaggle-free"
+  ],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "character",
+      "poses"
+    ],
+    "properties": {
+      "character": {
+        "type": "string",
+        "minLength": 10,
+        "maxLength": 1000,
+        "description": "What the character looks like: shape, colours, clothes"
+      },
+      "poses": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "minItems": 2,
+        "maxItems": 4,
+        "description": "The poses, left to right, for example: standing and smiling; waving hello"
+      },
+      "style": {
+        "type": "string",
+        "maxLength": 300,
+        "default": "children's picture book illustration, flat bright colours, thick clean dark outlines, simple shapes, friendly",
+        "description": "The drawing style, the same for every sheet of the channel"
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 400,
+        "default": "background scenery, ground, cast shadows, overlapping figures, cropped, text, labels, watermark, logo, blurry, low quality, deformed, extra limbs, photo, realistic",
+        "description": "What the sheet should avoid"
+      },
+      "takes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4,
+        "default": 2,
+        "description": "Sheets to choose from (each take uses more of your Kaggle GPU time)"
+      },
+      "seed": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "default": null,
+        "description": "Leave empty for a random seed (it is recorded with each image)"
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 50,
+        "default": 30,
+        "description": "More steps: more detail, slower"
+      },
+      "guidance": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 12,
+        "default": 7.0,
+        "description": "How closely to follow the prompt"
+      },
+      "sharpen": {
+        "type": "boolean",
+        "default": true,
+        "description": "Redraw each sheet at 1.5 times the size before cutting it out (sharper characters)"
+      }
+    }
+  },
+  "outputs": [
+    {
+      "role": "sheet",
+      "media_types": [
+        "image/png"
+      ],
+      "min_count": 1,
+      "max_count": 4
+    },
+    {
+      "role": "character",
+      "media_types": [
+        "image/png"
+      ],
+      "min_count": 0,
+      "max_count": 24
+    }
+  ],
+  "limits": {
+    "max_runtime_seconds": 5400,
+    "max_output_bytes": 314572800
+  },
+  "engine_config": {
+    "executor": "kaggle",
+    "kernel_slug": "accc-character-sheets",
+    "accelerator": "NvidiaTeslaT4",
+    "model_repo": "stabilityai/stable-diffusion-xl-base-1.0",
+    "variant": "fp16",
+    "packages": [
+      "diffusers==0.43.0",
+      "transformers>=4.44",
+      "accelerate>=1.0",
+      "safetensors>=0.4"
+    ]
+  }
+}

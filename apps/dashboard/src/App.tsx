@@ -16,6 +16,7 @@ import { AuditPage } from "./pages/AuditPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { JobDetailPage } from "./pages/JobDetailPage";
 import { JobsPage } from "./pages/JobsPage";
+import { CharactersPage } from "./pages/CharactersPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -40,6 +41,7 @@ const NAV: { to: string; label: string; pages: Route["page"][] }[] = [
   { to: "/projects", label: "Projects", pages: ["projects", "project"] },
   { to: "/videos", label: "Videos", pages: ["videos"] },
   { to: "/library", label: "Library", pages: ["library"] },
+  { to: "/characters", label: "Characters", pages: ["characters"] },
   { to: "/channels", label: "Channels", pages: ["channels"] },
   { to: "/providers", label: "Providers", pages: ["providers"] },
   { to: "/audit", label: "Audit log", pages: ["audit"] },
@@ -57,6 +59,7 @@ const TITLES: Record<Route["page"], string> = {
   providers: "Providers",
   videos: "Videos",
   library: "Library",
+  characters: "Characters",
   audit: "Audit log",
   not_found: "Not found",
 };
@@ -85,6 +88,8 @@ function Page({ route, status }: { route: Route; status: Resource<SystemStatusOu
       return <VideosPage />;
     case "library":
       return <LibraryPage />;
+    case "characters":
+      return <CharactersPage />;
     case "audit":
       return <AuditPage />;
     case "not_found":
