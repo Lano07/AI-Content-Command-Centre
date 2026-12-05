@@ -19,6 +19,7 @@ export interface SceneView {
   visual: string;
   notes: string;
   words: number;
+  motion?: string;
 }
 
 export function Checks({ checks, empty }: { checks: CheckView[]; empty?: string }) {
@@ -143,6 +144,9 @@ export function StoryboardView({
                 <td>
                   {scene.visual}
                   {scene.notes ? <span className="muted"> · {scene.notes}</span> : null}
+                  {scene.motion && scene.motion !== "auto" ? (
+                    <span className="muted"> · camera: {scene.motion.replace("_", " ")}</span>
+                  ) : null}
                 </td>
               </tr>
             ))}

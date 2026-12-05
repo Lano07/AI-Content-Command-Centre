@@ -96,6 +96,10 @@ export const api = {
       request<T.ProductionOut>("POST", `/storyboards/${storyboardId}/produce`, body),
     render: (productionId: string, body: T.RenderRequest = {}) =>
       request<T.ProductionOut>("POST", `/productions/${productionId}/render`, body),
+    takes: (productionId: string, o: Signal = {}) =>
+      request<T.SceneTakesOut[]>("GET", `/productions/${productionId}/takes`, undefined, o),
+    chooseTakes: (productionId: string, choices: Record<string, string>) =>
+      request<T.SceneTakesOut[]>("PUT", `/productions/${productionId}/takes`, { choices }),
   },
 
   editorial: {

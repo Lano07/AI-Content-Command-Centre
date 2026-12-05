@@ -154,6 +154,29 @@ def test_a_job_runs_on_kaggle_and_returns_its_images(kaggle_ctx) -> None:  # typ
     assert "kaggle: queued" in ctx.log_tail() and "kaggle: running" in ctx.log_tail()
 
 
+def test_takes_and_sharpening_come_back_labelled(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = kaggle_ctx("ok", seed=5, takes=2, sharpen=True, sharpen_strength=0.25)
+    files = scene_images(ctx)
+    pushed = fake_state(kaggle_ctx)["job"]
+    assert pushed["takes"] == 2
+    assert pushed["sharpen"] == {"width": 1080, "height": 1920, "strength": 0.25, "steps": 30}
+    assert [f.path.name for f in files] == [
+        "scene_01_take_1.png",
+        "scene_01_take_2.png",
+        "scene_02_take_1.png",
+        "scene_02_take_2.png",
+    ]
+    assert [(f.metadata["scene"], f.metadata["take"]) for f in files] == [
+        (1, 1),
+        (1, 2),
+        (2, 1),
+        (2, 2),
+    ]
+    assert [f.metadata["seed"] for f in files] == [5, 1005, 6, 1006]
+    assert files[0].metadata["width"] == 1080 and files[0].metadata["height"] == 1920
+    assert ctx.metrics["takes"] == 2 and ctx.metrics["sharpen"] == "done"
+
+
 def test_an_earlier_runs_output_is_never_used(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
     ctx = kaggle_ctx("stale")
     files = scene_images(ctx)
@@ -240,3 +263,29 @@ def test_the_remote_script_makes_images(tmp_path: Path) -> None:
     assert report["ok"] and report["files"] == ["scene_01.png", "scene_02.png"]
     assert report["seed"] == 3 and report["versions"]["diffusers"]
     assert (out / "scene_01.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    # Version 2: two takes per scene, sharpened at a (small, for the CPU) larger size.
+    job.update(
+        job_id="job_takes",
+        prompts=["a red fox at dawn"],
+        takes=2,
+        sharpen={"width": 96, "height": 128, "strength": 0.3, "steps": 4},
+    )
+    script.write_text(render_script(TEMPLATE.read_text(encoding="utf-8"), job), encoding="utf-8")
+    again = tmp_path / "again"
+    again.mkdir()
+    result = subprocess.run(
+        [str(DIFFUSERS_PYTHON), str(script)],
+        env={**os.environ, "ACCC_OUTPUT_DIR": str(again)},
+        capture_output=True,
+        text=True,
+        timeout=900,
+        check=False,
+    )
+    report = json.loads((again / "result.json").read_text(encoding="utf-8"))
+    assert result.returncode == 0, report
+    assert report["sharpen"] == "done" and report["takes"] == 2
+    assert [(i["file"], i["take"], i["width"], i["height"]) for i in report["images"]] == [
+        ("scene_01_take_1.png", 1, 96, 128),
+        ("scene_01_take_2.png", 2, 96, 128),
+    ]

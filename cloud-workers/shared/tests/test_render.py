@@ -285,3 +285,106 @@ def test_version_1_jobs_keep_equal_shares() -> None:
     assert settings.scene_words == () and settings.music_volume == -18.0
     v2 = RenderSettings.from_params({"scene_words": [3, 4], "music_ducking": False})
     assert v2.scene_words == (3, 4) and not v2.music_ducking
+
+
+# -- version 3: style --------------------------------------------------------------------------
+
+
+def test_transitions_keep_every_cut_in_place() -> None:
+    from accc_worker.render import transition_plan
+
+    lengths, offsets, overlap = transition_plan([60, 45, 90], fps=30, seconds=0.3)
+    assert overlap == 8  # 0.3 s at 30 fps, made even so it centres on the cut
+    assert offsets == [60 - 4, 105 - 4]  # each blend is centred on its cut
+    assert lengths == [64, 53, 94]
+    # The chain of blends ends exactly at the video's length.
+    end = offsets[-1] + lengths[-1]
+    assert end == 60 + 45 + 90
+    assert transition_plan([60], 30, 0.3) == ([60], [], 0)
+    assert transition_plan([60, 2, 60], 30, 0.3)[2] == 0  # a scene too short to blend: cuts
+
+
+def test_scene_motions_follow_the_storyboard() -> None:
+    from accc_worker.render import scene_motion
+
+    chosen = RenderSettings.from_params({"scene_motions": ["pan_up", "auto", "still", "bogus"]})
+    assert [scene_motion(i, chosen) for i in range(5)] == [
+        "pan_up",
+        "pull_out",
+        "still",
+        "pan_left",
+        "push_in",
+    ]
+    assert scene_motion(0, RenderSettings(motion="still")) == "still"
+    assert "ih-ih/zoom" in motion_filter(0, 90, chosen)  # vertical pan
+
+
+def test_font_family_is_read_from_the_font_file() -> None:
+    from accc_worker.render import font_family
+
+    dejavu = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+    if dejavu.is_file():
+        assert font_family(dejavu.read_bytes()) == "DejaVu Sans"
+    assert font_family(b"not a font") is None
+    assert font_family(b"ttcf" + bytes(100)) is None
+
+
+def test_pop_captions_light_up_the_spoken_word() -> None:
+    from accc_worker.render import ass_captions, caption_words
+
+    cues = [Timed("Octopus blood is", 0.0, 1.2), Timed("blue", 1.2, 1.6)]
+    words = [
+        Timed(w, s, e)
+        for w, s, e in [
+            ("Octopus", 0.0, 0.5),
+            ("blood", 0.5, 0.8),
+            ("is", 0.8, 1.1),
+            ("blue", 1.2, 1.6),
+        ]
+    ]
+    groups = caption_words(cues, words)
+    assert [w.start for w in groups[0]] == [0.0, 0.5, 0.8]  # the narration's own timing
+    even = caption_words(cues, words[:2])  # timings do not line up: spread evenly
+    assert [round(w.start, 2) for w in even[0]] == [0.0, 0.4, 0.8]
+
+    settings = RenderSettings.from_params(
+        {"caption_style": "pop", "caption_highlight": "#FF0000", "caption_uppercase": True}
+    )
+    document = ass_captions(groups, settings, "DejaVu Sans")
+    assert "Style: Pop,DejaVu Sans,72," in document
+    events = [line for line in document.splitlines() if line.startswith("Dialogue:")]
+    assert len(events) == 4  # one per word
+    assert events[0].startswith("Dialogue: 0,0:00:00.00,0:00:00.50,Pop")
+    assert "{\\1c&H000000FF&}OCTOPUS{\\1c&H00FFFFFF&} BLOOD IS" in events[0]
+    assert "{\\1c&H000000FF&}BLOOD" in events[1]
+    # Braces in a word cannot start an ASS override.
+    odd = ass_captions([[Timed("{x}", 0, 1)]], settings, "F")
+    assert "{X}" not in odd and "(X)" in odd
+
+
+def test_sound_mix_with_scene_change_effects() -> None:
+    from accc_worker.render import mix_filtergraph, whoosh_times
+
+    assert whoosh_times([0.0, 5.0, 9.1]) == [4.7, 8.8]
+    graph = mix_filtergraph(20.0, whoosh_gain=-6.5, whoosh_times=[4.7, 8.8])
+    assert "volume=-6.50dB,asplit=2[w0][w1]" in graph
+    assert "[w1]adelay=8800|8800[d1]" in graph
+    assert "[voice][d0][d1]amix=inputs=3" in graph
+    both = mix_filtergraph(20.0, music_gain=-20, ducking=True, whoosh_gain=-6, whoosh_times=[4.7])
+    assert "[2:a]" in both and "[say][ducked][d0]amix=inputs=3" in both
+
+
+def test_version_3_graph_blends_grades_and_styles_captions() -> None:
+    from accc_worker.render import GRADES, build_filtergraph
+
+    settings = RenderSettings.from_params({"transition_seconds": 0.3})
+    graph = build_filtergraph(
+        [60, 45, 90], [], settings, 3, 6.5, transition="fade",
+        grade=GRADES["cinematic"], ass_file="captions.ass",
+    )  # fmt: skip
+    assert graph.count("xfade=transition=fade") == 2
+    assert ":offset=1.8667[x1]" in graph  # (60 - 4) / 30
+    assert "colorbalance=" in graph and "ass=captions.ass:fontsdir=." in graph
+    assert graph.index("colorbalance=") < graph.index("ass=")  # captions stay ungraded
+    plain = build_filtergraph([60, 45], [], settings, 2, 3.5)
+    assert "concat=n=2" in plain and "xfade" not in plain

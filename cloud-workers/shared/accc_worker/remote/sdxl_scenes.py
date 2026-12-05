@@ -92,29 +92,81 @@ def main() -> int:
 
         seed = JOB.get("seed")
         seed = random.randint(0, 2**32 - 1) if seed is None else int(seed)  # noqa: S311 - not security
-        files = []
+        takes = max(1, min(4, int(JOB.get("takes", 1))))
+        # Sharpening: enlarge each image to the video's full size, then let SDXL redraw the
+        # fine detail (image-to-image at low strength) with the same, already loaded model.
+        sharpen = JOB.get("sharpen")
+        refine = None
+        sharpen_note = "off"
+        if sharpen:
+            from diffusers import StableDiffusionXLImg2ImgPipeline
+            from PIL import Image
+
+            refine = StableDiffusionXLImg2ImgPipeline.from_pipe(pipe)
+            refine.set_progress_bar_config(disable=True)
+            pipe.vae.enable_tiling()  # decode the large image in tiles to save GPU memory
+            sharpen_note = "done"
+        negative = JOB.get("negative_prompt") or None
+        files, images = [], []
         prompts = JOB["prompts"]
+        total = len(prompts) * takes
         for index, prompt in enumerate(prompts):
-            generator = torch.Generator(device=device).manual_seed(seed + index)
-            image = pipe(
-                prompt=prompt,
-                negative_prompt=JOB.get("negative_prompt") or None,
-                width=int(JOB["width"]),
-                height=int(JOB["height"]),
-                num_inference_steps=int(JOB["steps"]),
-                guidance_scale=float(JOB["guidance"]),
-                generator=generator,
-            ).images[0]
-            name = f"scene_{index + 1:02d}.png"
-            image.save(OUT / name)
-            files.append(name)
-            print(json.dumps({"done": index + 1, "total": len(prompts)}), flush=True)
+            for take in range(takes):
+                take_seed = seed + index + 1000 * take
+                generator = torch.Generator(device=device).manual_seed(take_seed)
+                image = pipe(
+                    prompt=prompt,
+                    negative_prompt=negative,
+                    width=int(JOB["width"]),
+                    height=int(JOB["height"]),
+                    num_inference_steps=int(JOB["steps"]),
+                    guidance_scale=float(JOB["guidance"]),
+                    generator=generator,
+                ).images[0]
+                if refine is not None:
+                    try:
+                        size = (int(sharpen["width"]), int(sharpen["height"]))
+                        image = refine(
+                            prompt=prompt,
+                            negative_prompt=negative,
+                            image=image.resize(size, Image.LANCZOS),
+                            strength=float(sharpen.get("strength", 0.3)),
+                            num_inference_steps=int(sharpen.get("steps", 30)),
+                            guidance_scale=float(JOB["guidance"]),
+                            generator=torch.Generator(device=device).manual_seed(take_seed),
+                        ).images[0]
+                    except torch.cuda.OutOfMemoryError:
+                        # Keep the image as drawn rather than lose the whole run.
+                        refine, sharpen_note = None, "skipped: out of GPU memory"
+                        torch.cuda.empty_cache()
+                        print(json.dumps({"sharpen": sharpen_note}), flush=True)
+                name = (
+                    f"scene_{index + 1:02d}.png"
+                    if takes == 1
+                    else f"scene_{index + 1:02d}_take_{take + 1}.png"
+                )
+                image.save(OUT / name)
+                files.append(name)
+                images.append(
+                    {
+                        "file": name,
+                        "scene": index + 1,
+                        "take": take + 1,
+                        "seed": take_seed,
+                        "width": image.width,
+                        "height": image.height,
+                    }
+                )
+                print(json.dumps({"done": len(files), "total": total}), flush=True)
         finished = time.time()
         write_result(
             {
                 **base,
                 "ok": True,
                 "files": files,
+                "images": images,
+                "takes": takes,
+                "sharpen": sharpen_note,
                 "seed": seed,
                 "seconds": {
                     "install": round(installed - started, 1),

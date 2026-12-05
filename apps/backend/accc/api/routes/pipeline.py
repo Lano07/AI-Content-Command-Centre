@@ -12,12 +12,14 @@ from accc.schemas.pipeline import (
     ProductionOut,
     QualityReport,
     RenderRequest,
+    SceneTakesOut,
     ScriptCreate,
     ScriptOut,
     SourceCreate,
     SourceOut,
     StoryboardCreate,
     StoryboardOut,
+    TakeChoices,
 )
 from accc.security import Principal
 from accc.services import editorial, productions, scripts, sources, storyboards
@@ -187,3 +189,26 @@ def add_report(
     """The quality reviewer's report on a video. It informs the operator; it decides nothing."""
     with get_runtime(request).db.write() as session:
         return editorial.add_report(session, actor_of(principal), asset_id, body)
+
+
+@router.get("/productions/{production_id}/takes", response_model=list[SceneTakesOut])
+def list_takes(
+    production_id: str, request: Request, _: Principal = Depends(STAFF)
+) -> list[SceneTakesOut]:
+    """Every take of every scene, and which one the video will use."""
+    with get_runtime(request).db.read() as session:
+        return productions.takes_out(session, productions.get_production(session, production_id))
+
+
+@router.put("/productions/{production_id}/takes", response_model=list[SceneTakesOut])
+def choose_takes(
+    production_id: str,
+    body: TakeChoices,
+    request: Request,
+    principal: Principal = Depends(STAFF),
+) -> list[SceneTakesOut]:
+    """Choose the take each scene uses: ``{"choices": {"3": "ast_..."}}``."""
+    with get_runtime(request).db.write() as session:
+        production = productions.choose_takes(session, actor_of(principal), production_id, body)
+        session.flush()
+        return productions.takes_out(session, production)

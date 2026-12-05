@@ -34,6 +34,7 @@ replaces the old one; don't rewrite history. Format: context, decision, conseque
 | [ADR-027](#adr-027-the-creative-library-lives-in-the-database) | The creative library lives in the database | Accepted (M4) |
 | [ADR-028](#adr-028-an-editorial-checklist-guards-the-final-approval) | An editorial checklist guards the final approval | Accepted (M4) |
 | [ADR-029](#adr-029-claude-code-roles-a-skill-coordinates-subagents-write-and-review) | Claude Code roles: a skill coordinates, subagents write and review | Accepted (M4) |
+| [ADR-030](#adr-030-visual-quality-style-in-the-render-takes-and-sharpening-in-sdxl) | Visual quality: style in the render, takes and sharpening in SDXL | Accepted (VQ) |
 
 ADR-001 to ADR-014: decided 4 December 2026, Milestone 1. ADR-015 to ADR-020: 4 December 2026, Milestone 2.
 ADR-021 to ADR-023: 4 December 2026, Milestone 3.
@@ -634,4 +635,36 @@ Artist and Quality Reviewer, working through the CLI (an MCP server later).
 **Consequences.**
 - Making a Short starts with one sentence to Claude Code; every decision still comes to you in the dashboard.
 - An MCP server is still deferred: the CLI covers every step.
+
+## ADR-030: Visual quality: style in the render, takes and sharpening in SDXL
+
+**Context.** The first real Short (Milestone 4) was correct but plain: still pictures held for five seconds, small
+white captions, hard cuts, no grade, and SDXL images stretched from 768×1344 to the 1080×1920 frame. What makes a
+Short feel "cinematic" is mostly editing (pace, motion, captions, transitions, colour, sound), then picture quality.
+Everything must stay free: the editing runs on the laptop's CPU, the pictures on Kaggle's free T4.
+
+**Decision.**
+- `editing.vertical-short` v3 adds style, each part optional and falling back when an FFmpeg build lacks a filter
+  (the report records what was used):
+  - **pop captions**: an ASS subtitle file rendered by libass, bold and outlined, one event per word so the spoken
+    word lights up in the highlight colour; the font's family name is read from the font file;
+  - **a camera move per scene** (push in, pull out, pans in four directions, still, or the next in turn);
+  - **transitions** (`xfade`: fade, dip, slide, zoom) centred on each cut, so scenes still start on their words and
+    the video keeps its length;
+  - **colour grades** (cinematic teal-and-warm with vignette and fine grain, warm, cool, vivid), before the captions;
+  - **a scene-change sound** made by FFmpeg from filtered pink noise (nothing to licence), set a measured number of
+    dB under the voice.
+- `image.sdxl-scenes` v2 adds **takes** (1 to 4 per scene, each with its own seed) and **sharpening**: each image is
+  enlarged to 1080×1920 and redrawn at low strength with SDXL's image-to-image pipeline built from the model already
+  in memory (no second download), with VAE tiling to fit the T4. Out of GPU memory there, the drawn image is kept.
+- Productions choose a take per scene (the operator, or the agent with the operator's agreement); render style comes
+  from the request, else the channel profile, else the v3 defaults. Storyboards pace at 2–3 seconds a picture (a
+  notice above 4.5 s) and name a camera move per scene.
+
+**Consequences.**
+- Every Short looks edited, with no extra cost: the style is computed on the CPU in seconds.
+- Takes multiply Kaggle GPU time (two takes of sixteen sharpened scenes take roughly ten minutes); the profile sets
+  how many.
+- Not done yet: a stronger image model (FLUX.1 [schnell] does not fit a T4 without heavy offloading; SDXL fine-tunes
+  need their licences checked one by one), 2.5D parallax from depth maps, and AI video clips (Milestone 8).
 

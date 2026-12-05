@@ -1,8 +1,9 @@
 # Implementation plan
 
 Status: **Milestones 1 and 2 done** (merged; set up on the Acer under Windows 11). **Milestone 3 merged**; its
-first real run waits for your Kaggle account. **Milestone 4 built on its branch, waiting for your review.** Last
-updated 4 December 2026.
+first real run waits for your Kaggle account. **Milestone 4 done** (merged; the first real Short was made on the
+Acer with SDXL pictures from Kaggle). **Visual-quality milestone built on its branch, waiting for your review;**
+then Milestones 6, 5, 7 and 8, in that order (your choice). Last updated 5 December 2026.
 
 This plan turns the blueprint's eight roadmap phases into milestones that each end in something you can run and
 check. Every milestone keeps the same rules: zero additional spend, private-first publishing, VODPulseClips untouched,
@@ -186,7 +187,7 @@ the real server, CLI and worker against a stand-in for the Kaggle CLI (`test_sce
 including failures, an earlier run's output and cancellation. **Still to do with you:** sign in to Kaggle, then
 run one image job on a real T4 (about 30 GPU hours a week are free).
 
-## M4 — AI entertainment Short pipeline — built, in review
+## M4 — AI entertainment Short pipeline — done
 
 ### What was built
 
@@ -228,6 +229,22 @@ FFmpeg render whose four scenes start on their own words, a quality report, the 
 approval (browser run, no console errors). `test_a_short_goes_from_request_to_approval` repeats that path through
 the real CLI, server and worker. **Still to do with you:** the same with SDXL pictures from Kaggle once your account
 is connected.
+
+## VQ — Visual quality — built, in review
+
+Added after the first real Short, before Milestone 6, so Shorts look their best before they reach YouTube (ADR-030).
+
+- **Editing (render v3, free, on the laptop):** pop captions where the spoken word lights up, a camera move per
+  scene, transitions centred on the cuts, colour grades, soft scene-change sounds, and pacing at 2–3 seconds a
+  picture.
+- **Pictures (SDXL v2, on Kaggle):** up to four takes per scene to choose from, and a sharpening pass that redraws
+  each image at the full 1080×1920.
+- **Pipeline and agents:** takes chosen per scene (dashboard or CLI), style from the channel profile, the storyboard
+  artist directs shots (size, lens, light, camera move), and Produce is offered again after a rejected video.
+
+**Acceptance check:** a styled render of real SDXL frames with real narration passed every export check; the real
+SDXL v2 script made sharpened takes on the CPU with a tiny model; takes were chosen and rendered through the API and
+the dashboard. **Still to do with you:** one Short with two takes per scene on Kaggle.
 
 ## M5 — Kids animation
 

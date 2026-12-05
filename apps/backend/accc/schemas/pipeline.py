@@ -125,10 +125,17 @@ class ScriptOut(Out):
     decided_at: datetime | None
 
 
+SceneMotion = Literal[
+    "auto", "push_in", "pull_out", "pan_left", "pan_right", "pan_up", "pan_down", "still"
+]
+
+
 class SceneIn(Schema):
     narration: str = Field(min_length=1, max_length=2000)
     visual: str = Field(min_length=1, max_length=400)
     notes: str = Field(default="", max_length=500)
+    #: The camera move while this scene is on screen ("auto": the next in turn).
+    motion: SceneMotion = "auto"
 
 
 class StoryboardCreate(Schema):
@@ -144,6 +151,7 @@ class SceneOut(Out):
     visual: str
     notes: str
     words: int
+    motion: str = "auto"
 
 
 class StoryboardOut(Out):
@@ -176,6 +184,32 @@ class ProduceRequest(Schema):
 class RenderRequest(Schema):
     motion: Literal["ken_burns", "still"] | None = None
     music_volume_db: float | None = Field(default=None, ge=-40, le=-6)
+    # Style (render v3); unset means the channel profile's choice, else the workflow default.
+    caption_style: Literal["pop", "classic"] | None = None
+    transition: Literal["fade", "dip", "slide", "zoom", "cut"] | None = None
+    grade: Literal["cinematic", "warm", "cool", "vivid", "none"] | None = None
+    whoosh: bool | None = None
+
+
+class TakeOut(Out):
+    asset_id: str
+    take: int
+    seed: int | None
+    status: str
+    content_url: str
+
+
+class SceneTakesOut(Out):
+    scene: int
+    visual: str
+    #: The take the video will use (the chosen one, else the first approved take).
+    chosen: str | None
+    takes: list[TakeOut]
+
+
+class TakeChoices(Schema):
+    #: Scene number (from 1) -> the asset id of the take to use.
+    choices: dict[str, str] = Field(max_length=30)
 
 
 class ProductionOut(Out):

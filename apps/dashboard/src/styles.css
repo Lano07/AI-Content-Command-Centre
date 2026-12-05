@@ -1073,3 +1073,43 @@ textarea.code {
   font-family: var(--mono);
   font-size: 0.85rem;
 }
+
+.takes {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.takes h4 {
+  margin: 0.25rem 0;
+}
+
+.take-row + .take-row {
+  margin-top: 0.5rem;
+}
+
+.take-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.take {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.take img {
+  width: 108px;
+  height: 192px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.take.chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}

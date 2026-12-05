@@ -74,10 +74,22 @@ narration job and the image job(s). The image source comes from the channel prof
 - `results_rejected`: ask the operator what to change; produce again after fixing the
   storyboard if needed.
 
+## 5b. Takes (when the channel makes more than one)
+
+With `"takes": 2` (or more) in the channel profile, every scene comes back in several
+versions. Once the results are approved, show them with
+`uv run accc productions takes <production-id>`: the take marked `*` is the one the video
+will use (the first, until someone chooses). Ask the operator to pick the best take per
+scene on the project page; or suggest picks, and choose them only if the operator agrees:
+`uv run accc productions takes <production-id> --choose 3=<asset-id>`.
+
 ## 6. Render
 
 `uv run accc productions render <production-id>`, tell the operator the render waits for
-approval, then `uv run accc productions wait <production-id> --until video`.
+approval, then `uv run accc productions wait <production-id> --until video`. The style
+(captions where the spoken word lights up, transitions, colour grade, scene-change
+sounds) comes from the channel profile; `--captions`, `--transition`, `--grade` and
+`--no-whoosh` change it for one video, only when the operator asks.
 
 ## 7. Quality review: delegate to the `quality-reviewer` subagent
 

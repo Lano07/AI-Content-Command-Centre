@@ -182,6 +182,20 @@ list of failed checks. See ADR-018.
 The render report adds `scenes` (each image's start and length), `scene_timing` (`narration` or `equal`) and `music`
 (the track's loudness and the gain applied).
 
+### Render v3 and SDXL v2: style, takes, sharpening (visual quality)
+
+`editing.vertical-short` v3 adds `caption_style` (`pop`: libass captions where the spoken word lights up in
+`caption_highlight`; or `classic`), `caption_uppercase`, `scene_motions` (one camera move per image), `transition`
+(`fade`, `dip`, `slide`, `zoom`, `cut`) with `transition_seconds`, `grade` (`cinematic`, `warm`, `cool`, `vivid`,
+`none`), `whoosh` and `whoosh_volume_db`. Transitions are centred on the cuts, so the scene timing of v2 holds. Pop
+captions need FFmpeg's `ass` filter (libass), transitions `xfade`, grades `eq`, `colorbalance`, `vignette` and
+`noise`; without them the worker falls back (plain captions, cuts, no grade) and the report's `style` says so.
+
+`image.sdxl-scenes` v2 adds `takes` (1–4 images per scene, files `scene_NN_take_K.png`, each with its seed) and
+`sharpen` with `sharpen_strength`: each image is enlarged to 1080×1920 and redrawn at low strength by SDXL's
+image-to-image pipeline (the same weights, no second download), with VAE tiling; if the T4 runs out of memory there,
+the run keeps the image as drawn and reports `sharpen: skipped`.
+
 ## Kaggle (Milestone 3)
 
 Image jobs run on Kaggle's free GPUs while the worker on the Acer holds the lease (ADR-021):

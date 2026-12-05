@@ -357,16 +357,68 @@ def productions_render(
     music_volume: Annotated[
         float | None, typer.Option(help="Music level below the voice in dB (-40 to -6)")
     ] = None,
+    captions: Annotated[str | None, typer.Option(help="pop | classic")] = None,
+    transition: Annotated[str | None, typer.Option(help="fade | dip | slide | zoom | cut")] = None,
+    grade: Annotated[
+        str | None, typer.Option(help="cinematic | warm | cool | vivid | none")
+    ] = None,
+    whoosh: Annotated[
+        bool | None, typer.Option("--whoosh/--no-whoosh", help="A soft sound at each scene change")
+    ] = None,
     as_json: JsonFlag = False,
     server: ServerOption = None,
 ) -> None:
-    """Create the video job from the approved narration and images (it waits for approval)."""
-    body = {"motion": motion, "music_volume_db": music_volume}
+    """Create the video job from the approved narration and images (it waits for approval).
+
+    Style options override the channel profile for this video.
+    """
+    body = {
+        "motion": motion,
+        "music_volume_db": music_volume,
+        "caption_style": captions,
+        "transition": transition,
+        "grade": grade,
+        "whoosh": whoosh,
+    }
     with api(server) as client:
         data = client.post(
             f"/productions/{production_id}/render", {k: v for k, v in body.items() if v is not None}
         )
     _emit(data, as_json, _render_production)
+
+
+@productions_app.command("takes")
+def productions_takes(
+    production_id: str,
+    choose: Annotated[
+        list[str] | None,
+        typer.Option("--choose", help="SCENE=ASSET_ID: the take a scene uses (repeatable)"),
+    ] = None,
+    as_json: JsonFlag = False,
+    server: ServerOption = None,
+) -> None:
+    """Show every take of every scene, or choose which take a scene uses."""
+    choices: dict[str, str] = {}
+    for item in choose or []:
+        scene, _, asset = item.partition("=")
+        if not scene.strip().isdigit() or not asset.strip():
+            fail(f"--choose expects SCENE=ASSET_ID, got {item!r}")
+        choices[scene.strip()] = asset.strip()
+    path = f"/productions/{production_id}/takes"
+    with api(server) as client:
+        if choices:
+            data = client.request("PUT", path, json={"choices": choices})
+        else:
+            data = client.get(path)
+
+    def render(rows: list[dict[str, Any]]) -> None:
+        for row in rows:
+            typer.echo(f"scene {row['scene']}: {row['visual']}")
+            for take in row["takes"]:
+                mark = "*" if take["asset_id"] == row["chosen"] else " "
+                typer.echo(f"  {mark} take {take['take']}  {take['asset_id']}  [{take['status']}]")
+
+    _emit(data, as_json, render)
 
 
 #: Stages where nothing more happens until someone acts on a problem.
