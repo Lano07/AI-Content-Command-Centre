@@ -97,7 +97,7 @@ export interface RequestOptions {
 }
 
 export async function request<T>(
-  method: "GET" | "POST" | "PATCH" | "PUT",
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
   options: RequestOptions = {},

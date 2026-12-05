@@ -195,8 +195,8 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 ### 4.3 Unverified projects
 
 - The current videos resource page states "Videos uploaded from unverified API projects are not restricted to private
-  viewing mode." Historically (2020–2025) they were. **Re-verify in Milestone 6.** Our design stays private-first
-  either way.
+  viewing mode." Historically (2020–2025) they were. **Confirmed in Milestone 6 (5 Dec 2026)**, from the API's
+  revision history (2 Nov 2026). Our uploads are private either way (ADR-031).
 
 ### 4.4 OAuth "Testing" mode tokens expire after 7 days — Medium
 
@@ -208,6 +208,15 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 - `status.containsSyntheticMedia` (altered or synthetic content disclosure) and `status.selfDeclaredMadeForKids`
   are settable through the API. Both become required metadata fields in our upload validation.
 - Retention and watch-time metrics come from the separate **YouTube Analytics API**, not the Data API.
+
+### 4.6 Scopes: `youtube.upload` cannot read the channel — checked in Milestone 6 (5 Dec 2026)
+
+- `videos.insert` accepts `youtube.upload`, but `channels.list` and `videos.list` need a read scope, and
+  `videos.update` and `videos.delete` need `youtube`, `youtube.force-ssl` or `youtubepartner`
+  ([channels.list](https://developers.google.com/youtube/v3/docs/channels/list),
+  [videos.update](https://developers.google.com/youtube/v3/docs/videos/update)).
+- **Decision:** ask for `youtube.upload` plus `youtube.readonly` only, so the operator sees which channel is connected
+  and the command centre can never publish, edit or delete a video (ADR-031).
 
 ---
 

@@ -53,6 +53,8 @@ Both commit when the block ends without an error and roll back otherwise. One se
 | `productions` | one run from a storyboard to a video (M4) | Its narration, image and render jobs and settings (voice, music file). The stage is worked out on read. |
 | `editorial_reviews` | the checklist of one video (M4) | One per video asset: the operator's ticks (who, when), the synthetic-content decision, notes, the quality report. |
 | `library_items` | one creative library track (M4) | File (under `data/media/library/`), licence, commercial use, source, author, credit line, check date, status. |
+| `youtube_accounts` | one channel's YouTube connection (M6) | One per channel: the YouTube channel's id, title and handle, the scopes granted, `connected` or `reconnect_needed`. **No token**: refresh tokens live in the system credential store (ADR-032). |
+| `uploads` | one private upload of a video (M6) | The approved video, title, description, tags, category, audience and AI label as sent, privacy (always `private`), the YouTube channel it was approved for, its approval, progress, retries, the YouTube video id and YouTube's latest processing state. |
 
 Conventions (`accc/database/models.py`):
 

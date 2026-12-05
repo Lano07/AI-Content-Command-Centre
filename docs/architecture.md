@@ -185,6 +185,26 @@ AI Studio request ──start──> project
   to a project copies it in as an approved `music` file, so job inputs keep their one rule (approved files of the same
   project).
 
+## Publishing to YouTube (Milestone 6)
+
+```
+operator: Channels → Connect ──> Google's page (browser) ──> http://127.0.0.1:8000/?state&code
+                                                               └─ routed to /api/youtube/callback:
+                                                                  PKCE exchange, refresh token → credential store
+approved video + checklist ──prepare──> upload (awaiting_approval) ──operator approves──> queued
+   uploader in accc serve: resumable chunks, always private ──> uploaded ──> follows processing ──> YouTube Studio
+```
+
+- `accc.services.youtube` is the Google client: sign-in (PKCE), token refresh, `channels.list`, `videos.list` and the
+  resumable upload. It touches no database. Two scopes only, `youtube.upload` and `youtube.readonly` (ADR-031).
+- `accc.services.youtube_accounts` connects and disconnects channels (operator only) and hands out access tokens;
+  `accc.services.youtube_signin` keeps the sign-ins in progress in memory (single use, ten minutes).
+- `accc.services.tokens` keeps refresh tokens in the system credential store through `keyring` (ADR-032). The
+  runtime holds the store and the Google connection, so tests swap in an in-memory store and a stand-in Google.
+- `accc.services.uploads` prepares uploads (checks, audience, AI label, credits), decides `upload_private`
+  approvals, and runs the uploader (ADR-033). `accc.domain.publishing` holds YouTube's metadata limits and builds the
+  only upload body, always private.
+
 ## Files on disk
 
 ```
@@ -212,7 +232,9 @@ Linux alike.
 4. Loads `approval-policy.toml`, `providers.toml` and the workflow files, checks that they refer to each other
    correctly, and synchronises the database registries with them (rules in ADR-007).
 5. Serves the API and the dashboard. Every 20 seconds (`ACCC_LEASE_SWEEP_SECONDS`) a maintenance task re-queues
-   jobs whose lease expired and removes leftover upload folders.
+   jobs whose lease expired and removes leftover upload folders. Every 3 seconds (`ACCC_UPLOAD_POLL_SECONDS`) the
+   uploader starts the next approved YouTube upload, one at a time, and follows recent ones; uploads cut off by the
+   last stop go back to the queue first. On shutdown, a running upload stops between chunks.
 
 ## Settings
 
@@ -240,6 +262,8 @@ which `uv run accc init` creates. Lists use JSON, for example `ACCC_ALLOWED_HOST
 | `ACCC_CAPTION_FONT` | a bold system font | Font file for burned-in captions (Arial Bold on Windows), read by the worker. |
 | `ACCC_KAGGLE_USERNAME` | none | Your Kaggle username (not a secret), needed for image jobs on Kaggle. |
 | `ACCC_KAGGLE_CLI` | `tools/kaggle/.venv` | The Kaggle CLI program, read by the worker. |
+| `ACCC_YOUTUBE_CLIENT_ID`, `ACCC_YOUTUBE_CLIENT_SECRET` | none | Your Google Cloud OAuth client of type "Desktop app", for YouTube uploads ([`youtube-setup.md`](youtube-setup.md)). |
+| `ACCC_UPLOAD_POLL_SECONDS` | `3` | How often the uploader looks for approved uploads. |
 
 Less common: `ACCC_ENVIRONMENT` (`development`, `production` or `test`), `ACCC_DATABASE_URL` (SQLite only),
 `ACCC_CONFIG_DIR`, `ACCC_WORKFLOWS_DIR` and `ACCC_DASHBOARD_DIST`.

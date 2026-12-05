@@ -61,6 +61,7 @@ Errors raised by the command centre have one shape:
 | `POST /api/auth/logout` | Clears the session cookie (`204`). |
 | `GET /api/auth/me` | Who is calling. Needs a valid cookie or token. Returns the CSRF token again after a page reload. |
 | `GET /api/openapi.json` | The API schema. |
+| `GET /api/youtube/callback` | Where Google's sign-in returns (it arrives at `/` and is routed here). Completes only a sign-in you started; redirects to `/channels?youtube=<outcome>`. |
 
 ### Staff (operator or agent)
 
@@ -101,6 +102,10 @@ Errors raised by the command centre have one shape:
 | `POST /api/assets/{id}/editorial/report` | The quality reviewer's report: `{summary, recommendation, findings}`. |
 | `GET /api/library`, `GET /api/library/{id}`, `GET /api/library/{id}/content` | Creative library tracks and their files (sandboxed). |
 | `POST /api/projects/{id}/music` | `{library_item_id}`: copy a track into the project as an approved `music` file, if its licence allows (`422 licence_refused`). `201`. |
+| `GET /api/youtube` | Whether YouTube is set up, the sign-in address, the scopes, YouTube's categories, and each connected channel (never a token). |
+| `GET /api/uploads`, `GET /api/uploads/{id}` | Uploads. Filters: `project_id`, `asset_id`, `status`, `limit`. Each has `studio_url` once it is on YouTube. |
+| `POST /api/uploads` | `{asset_id, title, description, tags, category_id}`: prepare a private upload of an approved video with a complete checklist. The audience comes from the channel, the AI label from the checklist, music credits are added. Creates an `upload_private` approval. `201`. Refusals: `409 video_not_approved`, `checklist_incomplete`, `youtube_not_connected`, `reconnect_needed`, `already_uploading`; `422 invalid_metadata` with `problems`. |
+| `POST /api/uploads/{id}/check` | Ask YouTube how the uploaded video is processing. |
 
 `POST /api/jobs` answers with the job's status:
 
@@ -122,6 +127,10 @@ Errors raised by the command centre have one shape:
 | `PUT /api/assets/{id}/editorial` | `{answers: {facts_checked: true, ...}, synthetic_media, notes}`: tick checklist items (only while the video waits for review). |
 | `PUT /api/library/files/{filename}?meta={...}` | Add a music track: the file as the raw body (`Content-Type: audio/mpeg` or `audio/wav`, `X-ACCC-SHA256`), its licence record as JSON in `meta`. Up to 50 MB. `201`. |
 | `PATCH /api/library/{id}` | `{status: "active" \| "retired", notes}`. |
+| `POST /api/channels/{id}/youtube/sign-in` | Start connecting a channel to YouTube: returns `{authorization_url}`, Google's consent page for your browser (`409 youtube_not_configured` without an OAuth client in `.env`). |
+| `DELETE /api/channels/{id}/youtube` | Disconnect: withdraws the sign-in at Google and forgets it (`204`). |
+| `POST /api/uploads/{id}/retry` | Try a `failed` upload again (its approval still stands). |
+| `POST /api/uploads/{id}/cancel` | Cancel an upload that waits for approval, is queued or failed. |
 
 ### Worker only (protocol `accc.job/1`)
 

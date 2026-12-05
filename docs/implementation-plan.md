@@ -230,7 +230,7 @@ approval (browser run, no console errors). `test_a_short_goes_from_request_to_ap
 the real CLI, server and worker. **Still to do with you:** the same with SDXL pictures from Kaggle once your account
 is connected.
 
-## VQ — Visual quality — built, in review
+## VQ — Visual quality — done
 
 Added after the first real Short, before Milestone 6, so Shorts look their best before they reach YouTube (ADR-030).
 
@@ -253,12 +253,43 @@ the dashboard. **Still to do with you:** one Short with two takes per scene on K
 - Kids-content checklist and "Made for Kids" setting.
 - Acceptance: one original episode with a consistent character passes review.
 
-## M6 — YouTube private upload
+## M6 — YouTube private upload — built, in review
 
-- OAuth installed-app flow, least-privilege `youtube.upload` scope, per-channel tokens in Windows Credential Manager.
-- Upload always sends `privacyStatus: private`, plus `selfDeclaredMadeForKids` and `containsSyntheticMedia`.
-- Quota tracking (100 uploads/day bucket), upload records, public release as a separate approval.
-- Acceptance: an approved export uploads privately.
+Built before M5 (your choice), so finished Shorts can reach YouTube. Facts checked on 5 Dec 2026; set-up guide:
+`docs/youtube-setup.md`.
+
+### What was built
+
+- **Connecting a channel** (ADR-031): Channels → Connect YouTube opens Google's page in your browser (desktop-app
+  sign-in with PKCE, back to `http://127.0.0.1:8000`). Only you can connect or disconnect; the agent sees which
+  channels are connected, never a token.
+- **Two permissions only:** `youtube.upload` and `youtube.readonly`. Neither can edit, publish or delete a video,
+  so making a video public stays in YouTube Studio, by hand.
+- **Sign-ins in Windows Credential Manager** (ADR-032) through `keyring`, the milestone's one new dependency.
+- **Uploads** (ADR-031, ADR-033): an approved video with a complete checklist gets a prepared upload (title,
+  description, tags, category; audience from the channel; AI label from the checklist; music credits added) and an
+  `upload_private` approval. The server uploads it in resumable chunks, always private, then follows YouTube's
+  processing. Temporary failures resume or retry by themselves; others stop with a message and a Retry button.
+- **Agent:** `accc youtube status` and `accc uploads prepare | list | show | wait | check`; the Production Manager
+  skill ends with a prepared upload for you to approve.
+- **Dashboard:** the YouTube section on Channels, the upload form and upload cards (progress, Studio link) on each
+  project, and the upload approval card.
+
+### Changed from the plan (and why)
+
+- **A second, read-only permission** (`youtube.readonly`): `youtube.upload` alone cannot tell which YouTube channel
+  a sign-in belongs to, and you should see that before anything is uploaded.
+- **Public release is not an approval in the command centre** but your own step in YouTube Studio: the command
+  centre holds no permission that could publish, which is stronger than any approval.
+- **No `exports` table:** an upload record points at the approved video asset; that was enough.
+
+### Acceptance check
+
+Through the real API and the real uploader against a stand-in for Google (PKCE, scopes, chunked resumable uploads,
+dropped connections, quota and refused sign-ins): approved videos upload privately with the right audience and AI
+label, byte for byte; nothing uploads without your approval. The dashboard was driven in a browser through connect,
+prepare, approve, upload and processing (no console errors). **Still to do with you:** create your Google Cloud
+client (about 15 minutes, `docs/youtube-setup.md`), connect your channel, and upload one Short privately.
 
 ## M7 — VODPulseClips connector
 
@@ -284,7 +315,7 @@ the dashboard. **Still to do with you:** one Short with two takes per scene on K
 | kokoro-onnx (M2) | Yes | Windows wheels for onnxruntime and espeakng-loader (espeak-ng bundled, no MSI needed) |
 | faster-whisper (later) | Yes | CPU wheels available; deferred to M7 |
 | Google Drive for desktop (M3) | Yes | exchange folder only, never the database |
-| keyring → Credential Manager (M6) | Yes | OAuth tokens never in files |
+| keyring → Credential Manager (M6) | Yes | YouTube sign-ins never in files (ADR-032) |
 
 The Acer, from `accc doctor` (4 December 2026): Windows 11, 8 logical CPUs, 7.8 GB RAM, 52 GB free, FFmpeg 9.1
 (gyan.dev full build), Node 26.14, Python 3.13.3. That is enough for M2: Kokoro uses well under 1 GB, and renders

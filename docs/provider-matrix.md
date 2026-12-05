@@ -101,6 +101,16 @@ The Kaggle CLI environment (kaggle 2.2.5, Apache-2.0, with `six`, MIT, which kag
 is pinned by `tools/kaggle/uv.lock`. On Kaggle, the notebook installs diffusers 0.43.0 (Apache-2.0) and its helpers
 (transformers, accelerate, safetensors: Apache-2.0), keeping Kaggle's own torch.
 
+## Publishing services
+
+Not compute providers (nothing runs there), but they must stay free all the same.
+
+| Service | Cost | Limits | Checked | Source |
+| :- | :- | :- | :- | :- |
+| YouTube Data API v3 (private uploads, Milestone 6) | Free: no charge stated; the default quota needs no billing account | 100 uploads a day (own bucket, 1 unit each); 10,000 units a day for other calls; reset at midnight Pacific Time | 5 Dec 2026 | [Getting started](https://developers.google.com/youtube/v3/getting-started), [quota costs](https://developers.google.com/youtube/v3/determine_quota_cost), [videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert) |
+
+If Google Cloud ever asks for a payment method to keep using it, stop and re-check before going on (zero-spend rule).
+
 ## Adding or changing a provider or model
 
 1. Read the official pricing, quota and terms pages (for a model: its code licence *and* its weights licence).

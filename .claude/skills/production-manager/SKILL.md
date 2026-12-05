@@ -1,8 +1,8 @@
 ---
 name: production-manager
-description: Make an AI entertainment Short through the command centre's production pipeline, from an AI Studio request to a finished video waiting for the operator's final approval - start the project, get a script and a storyboard written and approved, produce narration and scene images, render, and get a quality review. Use when asked to work on studio requests, make a Short end to end, continue a production, or pitch ideas for a channel.
-when_to_use: Examples - "work on the open studio requests", "make a Short about how octopuses change colour", "continue the snow fox production", "pitch three ideas for the Fox Tales channel".
-allowed-tools: Bash(uv run accc status *) Bash(uv run accc channels list *) Bash(uv run accc requests *) Bash(uv run accc projects *) Bash(uv run accc sources *) Bash(uv run accc scripts *) Bash(uv run accc storyboards *) Bash(uv run accc productions *) Bash(uv run accc library *) Bash(uv run accc reviews *) Bash(uv run accc jobs *) Bash(uv run accc approvals list *) Bash(uv run accc assets *)
+description: Make an AI entertainment Short through the command centre's production pipeline, from an AI Studio request to a finished video waiting for the operator's final approval, then a private YouTube upload for the operator to approve - start the project, get a script and a storyboard written and approved, produce narration and scene images, render, get a quality review, and prepare the upload. Use when asked to work on studio requests, make a Short end to end, continue a production, prepare a YouTube upload, or pitch ideas for a channel.
+when_to_use: Examples - "work on the open studio requests", "make a Short about how octopuses change colour", "continue the snow fox production", "prepare the YouTube upload for the octopus Short", "pitch three ideas for the Fox Tales channel".
+allowed-tools: Bash(uv run accc status *) Bash(uv run accc channels list *) Bash(uv run accc requests *) Bash(uv run accc projects *) Bash(uv run accc sources *) Bash(uv run accc scripts *) Bash(uv run accc storyboards *) Bash(uv run accc productions *) Bash(uv run accc library *) Bash(uv run accc reviews *) Bash(uv run accc jobs *) Bash(uv run accc approvals list *) Bash(uv run accc assets *) Bash(uv run accc youtube status *) Bash(uv run accc uploads *)
 ---
 
 # Production manager: from a request to a Short ready for approval
@@ -14,8 +14,8 @@ Every step that spends compute waits for the operator in the dashboard
 (http://127.0.0.1:8000/approvals).
 
 ```
-request ─> script ─> storyboard ─> produce (narration + images) ─> render ─> review ─> operator
-           approve    approve       approve jobs, review results    approve   checklist + approve
+request ─> script ─> storyboard ─> produce (narration + images) ─> render ─> review ─> operator ─> upload
+           approve    approve       approve jobs, review results    approve   checklist + approve   approve
 ```
 
 ## 0. Before you start
@@ -102,6 +102,32 @@ Tell the operator, in a few lines: the video waits in Approvals; the editorial c
 there must be completed by them (only they can tick it); the reviewer's recommendation
 and its main findings. When they approve it, the project and the request are done.
 `uv run accc projects show <id>` shows where everything stands at any time.
+
+## 9. Prepare the YouTube upload (after the operator approved the video)
+
+Only when the operator asks for it, or the channel is connected to YouTube and they said
+uploads should follow. Uploads are **always private**: nobody sees the video until the
+operator makes it public in YouTube Studio. You cannot connect accounts or publish.
+
+1. `uv run accc youtube status`: the project's channel must be connected. If it is not,
+   ask the operator to connect it (Channels page, `docs/youtube-setup.md`); stop there.
+2. Write `drafts/<project-id>/upload.json`:
+   `{"title": "...", "description": "...", "tags": ["..."], "category_id": 27}`
+   - title: at most 100 characters, the video's real subject, no clickbait the video does
+     not deliver, no `<` or `>`;
+   - description: two or three sentences on what the viewer learns, then a "Sources:"
+     line naming the sources of the facts (`uv run accc sources list --project <id>`);
+     music credit lines are added automatically, so do not repeat them;
+   - tags: a handful of plain words or phrases (500 characters in all);
+   - category: 27 Education for facts, 24 Entertainment otherwise (`uv run accc youtube
+     status --json` lists the categories).
+3. `uv run accc uploads prepare --asset <approved-video-asset-id> --file drafts/<project-id>/upload.json`.
+   The audience (made for kids) comes from the channel and the AI label from the checklist;
+   you do not choose them.
+4. Tell the operator the upload waits in Approvals, then
+   `uv run accc uploads wait <upload-id>`. When it is uploaded, give them the YouTube
+   Studio link it prints. If it failed, report the message as it is; only the operator
+   retries.
 
 ## Rules for every Short
 

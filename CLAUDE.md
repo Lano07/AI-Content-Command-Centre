@@ -27,7 +27,8 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
    repository will only get a connector *interface* to read its outputs (Milestone 2+).
 5. **Licences are checked twice.** Code licence and model-weights licence separately.
    `non_commercial` and `conditional` models are refused on monetised channels.
-6. **Private by default.** Uploads are private; public visibility needs its own approval.
+6. **Private by default.** Uploads are always private; only the operator makes a video public, in YouTube Studio
+   (the command centre holds no scope that could). Connecting YouTube is the operator's (Channels page).
 7. **Ask first** before destructive changes, connecting external accounts, OAuth grants,
    creating repositories, or anything whose cost is uncertain. Never run `kaggle auth ...`
    (signing in is the operator's), never print a Kaggle token, never read `~/.kaggle/`.
@@ -42,6 +43,7 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
 | `config/providers.toml` | Provider and model registry, with cost class, licence and verification facts |
 | `config/approval-policy.toml` | Which actions need approval (locked ones always do) |
 | `config/tools.toml` | Model files `accc tools install` downloads, with size, SHA-256 and licence |
+| `apps/backend/accc/services/youtube*.py`, `uploads.py` | Google sign-in, the YouTube client and private uploads (ADR-031 to 033) |
 | `tools/kokoro/` | Isolated environment for Kokoro narration (pinned by its own `uv.lock`; never import it from `accc`) |
 | `tools/kaggle/` | Isolated Kaggle CLI for image jobs on Kaggle's free GPUs (`accc_worker/remote/` holds the script run there) |
 | `workflows/<engine>/<name>.vN.json` | Versioned workflow definitions; immutable once registered |
@@ -87,10 +89,13 @@ uv run accc productions wait <production-id> --until ready   # then: render, wai
 uv run accc productions takes <production-id>        # takes per scene; --choose 3=<asset-id> (with the operator's OK)
 uv run accc reviews report <video-asset-id> --file drafts/<id>/review/report.json
 uv run accc library list                             # music with licences; `library use <id> --project <id>`
+uv run accc youtube status                           # which channels are connected (read only)
+uv run accc uploads prepare --asset <approved-video-id> --file drafts/<id>/upload.json   # then: uploads wait <id>
 ```
 
 A storyboard's scenes must be the approved script's exact words. The editorial checklist and every approval are the
-operator's; the agent only reports.
+operator's; the agent only reports. A prepared upload waits for the operator's approval; YouTube tokens live in the
+operator's credential store and never reach the agent (docs/youtube-setup.md).
 
 New jobs wait for approval: tell the operator to open http://127.0.0.1:8000/approvals.
 If a job is `blocked_by_policy`, report the reasons; never work around them (for

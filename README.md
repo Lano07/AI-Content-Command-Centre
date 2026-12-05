@@ -4,11 +4,12 @@ A local control plane for making video content with AI, run by one person on a W
 Agents (Claude Code) and workers **request** work; you **approve** it in a dashboard. Only free tools and free
 tiers are used, and a policy in the code refuses anything paid.
 
-**Status: Milestone 4.** A whole entertainment Short from one request: you write what you want in the AI Studio,
+**Status: Milestone 6.** A whole entertainment Short from one request: you write what you want in the AI Studio,
 Claude Code researches it, writes the script and the storyboard, and produces it; SDXL makes the scene images on
-Kaggle's free GPUs, Kokoro narrates on your CPU, and FFmpeg renders a checked 1080×1920 Short with music and with each
-picture on its own words. You approve every script, storyboard, job and video, after an editorial checklist. Every
-step is recorded. See the [implementation plan](docs/implementation-plan.md).
+Kaggle's free GPUs, Kokoro narrates on your CPU, and FFmpeg renders a styled, checked 1080×1920 Short with music and
+with each picture on its own words. You approve every script, storyboard, job and video, after an editorial
+checklist, and then each upload to YouTube, which is always private until you publish it yourself in YouTube
+Studio. Every step is recorded. See the [implementation plan](docs/implementation-plan.md).
 
 ## What you need
 
@@ -103,6 +104,13 @@ Then:
 Kaggle gives about 30 free GPU hours a week. Each job takes a few minutes to start (queue, set-up, model download),
 so put several scenes in one job.
 
+### YouTube, for private uploads (optional; only you can connect your channel)
+
+Create your own free Google Cloud sign-in client (about 15 minutes), put its two values in `.env`, restart, and
+press **Connect YouTube** on the Channels page. Step by step: [`docs/youtube-setup.md`](docs/youtube-setup.md). The
+command centre can only upload private videos and see their processing; it has no permission to publish, change or
+delete a video. Your sign-in is kept in Windows Credential Manager.
+
 ## Run it
 
 1. **Start the command centre** (first terminal):
@@ -143,6 +151,9 @@ so put several scenes in one job.
 8. **Approvals**: the finished video, with its **editorial checklist** and the quality reviewer's report. Tick the
    five things only you can confirm, decide whether it needs YouTube's "altered or synthetic content" label, and
    approve. The project and the request are done.
+9. **YouTube** (once your channel is connected): say **"prepare the YouTube upload"**. Claude Code writes the title,
+   description and tags; approve the upload in **Approvals**. It goes up as a private video; the project page shows
+   the progress and a link to YouTube Studio, where you make it public when you are ready.
 
 **Make it look good.** The channel profile sets the style of every Short: captions where the spoken word lights up,
 transitions, a colour grade, soft sounds on scene changes, and how many SDXL **takes** per scene to choose from (see
@@ -220,6 +231,7 @@ in your own `.claude/settings.local.json` (your choice: these commands use the a
 | `uv run accc registry check` | Checks `config/` and `workflows/` without starting the server. |
 | `uv run accc requests` · `sources` · `scripts` · `storyboards` · `productions` · `reviews` · `library` | The pipeline commands Claude Code uses as the agent (long texts come from JSON files; none can approve). |
 | `uv run accc assets download <id> --to <folder>` | Saves a file (for example a video to review) and checks its SHA-256. |
+| `uv run accc youtube status` · `uploads` | Which channels are connected to YouTube; prepare and follow private uploads (you approve each one). |
 | `uv run accc --help` | Everything else, including the agent commands (`projects`, `jobs`, `approvals`…). |
 
 ## Development
@@ -250,11 +262,13 @@ registered workflow: save the change as the next version ([`workflows/README.md`
 | [Database](docs/database.md) | Tables, migrations, backups |
 | [API](docs/api.md) | HTTP routes, roles and errors |
 | [Workers](docs/cloud-workers.md) | The job protocol and how to write a handler |
+| [YouTube set-up](docs/youtube-setup.md) | Connecting your channel for private uploads, limits, troubleshooting |
 
 ## Rules this project keeps
 
 - **Zero additional spend**: no paid API, GPU, subscription or paid fallback.
 - **You decide**: agents and workers request; only you approve generation, accept results, switch providers or
   publish.
-- **Private by default**: uploads (Milestone 6) are private; public visibility needs its own approval.
+- **Private by default**: uploads are always private; only you make a video public, in YouTube Studio (the command
+  centre holds no permission that could).
 - **VODPulseClips stays separate**: this project will only read its outputs through a connector (Milestone 7).

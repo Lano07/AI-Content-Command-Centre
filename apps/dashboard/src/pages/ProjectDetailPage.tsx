@@ -6,6 +6,7 @@ import { InputPicker } from "../components/InputPicker";
 import { JobTable } from "../components/JobTable";
 import { ParameterForm } from "../components/ParameterForm";
 import { PipelineSections } from "../components/Pipeline";
+import { UploadsSection } from "../components/Publishing";
 import {
   Badge,
   Empty,
@@ -255,6 +256,7 @@ export function ProjectDetailPage({ id }: { id: string }) {
       </Section>
 
       <PipelineSections project={data} onChanged={project.reload} />
+      <UploadsSection project={data} />
 
       {data.archived_at ? null : (
         <Section title="New job">

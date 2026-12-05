@@ -124,6 +124,24 @@ export const api = {
       request<T.AssetOut>("POST", `/projects/${projectId}/music`, { library_item_id: libraryItemId }),
   },
 
+  youtube: {
+    status: (o: Signal = {}) => request<T.YouTubeStatusOut>("GET", "/youtube", undefined, o),
+    signIn: (channelId: string) =>
+      request<T.SignInOut>("POST", `/channels/${channelId}/youtube/sign-in`),
+    disconnect: (channelId: string) => request<void>("DELETE", `/channels/${channelId}/youtube`),
+  },
+
+  uploads: {
+    list: (
+      params: { project_id?: string; asset_id?: string; status?: T.UploadStatus; limit?: number } = {},
+      o: Signal = {},
+    ) => request<T.UploadOut[]>("GET", `/uploads${query(params)}`, undefined, o),
+    prepare: (body: T.UploadCreate) => request<T.UploadOut>("POST", "/uploads", body),
+    retry: (id: string) => request<T.UploadOut>("POST", `/uploads/${id}/retry`),
+    cancel: (id: string) => request<T.UploadOut>("POST", `/uploads/${id}/cancel`),
+    check: (id: string) => request<T.UploadOut>("POST", `/uploads/${id}/check`),
+  },
+
   providers: {
     list: (o: Signal = {}) => request<T.ProviderOut[]>("GET", "/providers", undefined, o),
     update: (id: string, body: T.ProviderUpdate) =>

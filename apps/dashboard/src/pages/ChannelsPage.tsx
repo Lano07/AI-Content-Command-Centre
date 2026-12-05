@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api/endpoints";
 import type { Audience, ChannelKind, ChannelOut, ChannelUpdate } from "../api/types.gen";
+import { YouTubeConnections } from "../components/Publishing";
 import { Badge, Empty, Loading, PageHeader, Problem, Section } from "../components/ui";
 import { label } from "../lib/format";
 import { useResource } from "../lib/useResource";
@@ -256,6 +257,7 @@ export function ChannelsPage() {
           </div>
         )}
       </Section>
+      {channels.data ? <YouTubeConnections channels={channels.data.filter((c) => !c.archived_at)} /> : null}
       <Section title="New channel">
         <NewChannelForm onCreated={channels.reload} />
       </Section>

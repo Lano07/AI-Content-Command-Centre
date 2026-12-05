@@ -668,3 +668,76 @@ Everything must stay free: the editing runs on the laptop's CPU, the pictures on
 - Not done yet: a stronger image model (FLUX.1 [schnell] does not fit a T4 without heavy offloading; SDXL fine-tunes
   need their licences checked one by one), 2.5D parallax from depth maps, and AI video clips (Milestone 8).
 
+
+## ADR-031: Private YouTube uploads: two scopes, an approval, and publishing in YouTube Studio
+
+**Context.** Milestone 6 sends finished Shorts to YouTube. Facts checked on 5 Dec 2026 (Google's developer pages):
+`videos.insert` makes a video **public** when `privacyStatus` is left out; videos from unverified API projects are no
+longer restricted to private; uploads have their own quota of 100 a day (1 unit each) and the daily quota resets at
+midnight Pacific Time; `videos.insert` accepts the `youtube.upload` scope, but `channels.list` and `videos.list` need
+a read scope, and `videos.update` and `videos.delete` need `youtube`, `youtube.force-ssl` or `youtubepartner`. Desktop
+apps sign in with the system browser, a loopback redirect (`http://127.0.0.1:port`) and PKCE. The YouTube Data API
+states no charge, and its default quota needs no billing account.
+
+**Decision.**
+- **Two scopes only:** `youtube.upload` (add videos) and `youtube.readonly` (see which channel is connected and how an
+  upload is processing). Neither can edit, publish or delete a video already on YouTube, so the command centre
+  *cannot* make anything public, even by mistake: the operator does that in YouTube Studio, by hand.
+- **Always private:** the upload body is built in one place (`accc.domain.publishing.video_resource`) with
+  `privacyStatus: "private"`; the client refuses any other body; tests hold both. After an upload, YouTube's answer is
+  checked and anything but private is flagged at once.
+- **The operator connects:** starting a sign-in is operator-only; the consent happens on Google's page in the
+  operator's browser. The callback needs no session cookie (it is SameSite strict, so it never arrives on Google's
+  redirect); it completes only a sign-in the operator started: a random `state`, single use, ten minutes, kept in
+  memory, with the PKCE verifier. Google sends the browser to `http://127.0.0.1:<port>` (the form its docs show), and
+  a small middleware routes that answer to `/api/youtube/callback`; the address is not registered anywhere.
+- **The operator approves each upload:** the agent (or the operator) prepares an upload of a video the operator
+  approved, with a complete editorial checklist; that creates an `upload_private` approval (a locked action). The
+  audience comes from the channel (`selfDeclaredMadeForKids`), the AI label from the checklist
+  (`containsSyntheticMedia`), and the music's credit lines are added to the description. Title, description and tags
+  are checked against YouTube's limits before anyone approves them.
+- **Checks at the last moment:** before sending, the uploader checks the file's SHA-256 against the approved video and
+  that the channel is still connected to the same YouTube channel the upload was approved for.
+
+**Consequences.**
+- One Google Cloud project with a "Desktop app" OAuth client, created by the operator (docs/youtube-setup.md). Its
+  consent screen should be "In production": in "Testing" Google expires refresh tokens after 7 days.
+- Scheduling and public release stay manual (YouTube Studio). Thumbnails, playlists and captions upload are not done:
+  each would need a wider scope.
+- Approval decisions, connections and every upload step are in the audit log.
+
+## ADR-032: YouTube sign-ins live in the system credential store (`keyring`)
+
+**Context.** A YouTube refresh token lets anyone holding it upload to the operator's channel. It must not sit in the
+database, in `.env` (which the agent must never read), in logs, in API answers or in Git.
+
+**Decision.** Refresh tokens are kept in the operator's system credential store through the `keyring` package:
+Windows Credential Manager on Windows (also the macOS Keychain or the Secret Service on Linux), one entry per channel
+(`AI Content Command Centre` / `youtube-refresh-token:<channel id>`). The database keeps only the connection's public
+facts (YouTube channel id and title, scopes, status). Access tokens live in memory for one upload. Disconnecting
+withdraws the grant at Google and deletes the entry. Tests use an in-memory store.
+
+`keyring` (MIT licence, pure Python, long maintained under the jaraco project; on Windows it adds `pywin32-ctypes`
+and small `jaraco.*` helpers, on Linux `SecretStorage`) is the one new runtime dependency of this milestone.
+
+**Consequences.**
+- Where no credential store exists (some headless Linux machines), YouTube sign-in says so instead of saving the token
+  somewhere weaker; `accc doctor` reports it.
+- Moving the command centre to another computer means connecting YouTube again there.
+
+## ADR-033: Uploads run inside `accc serve`, one at a time
+
+**Context.** Generation jobs run on workers so heavy work stays off the control plane. An upload is light (it reads a
+file and sends it) but needs the refresh token, which lives in the operator's credential store, not with workers.
+
+**Decision.** A background task in `accc serve` starts queued uploads one at a time. It sends 8 MiB chunks with
+YouTube's resumable protocol; after a dropped connection or a 5xx it waits (exponential backoff), asks the session how
+much arrived and resumes, up to five times. A failure Google calls temporary is tried again after 1, 5, 15 and
+60 minutes; quota, refused sign-ins and anything else stop with a message, and the operator may press Retry (the
+approval still stands). A shutdown stops the upload between chunks and puts it back in the queue; so does a crash
+(found at the next start). For half an hour after an upload, the task asks YouTube every 30 seconds how processing
+is going (1 quota unit each, from the 10,000-unit pool). It never starts more than 100 uploads in 24 hours.
+
+**Consequences.** No token ever leaves the server process, and no worker needs Google access. An upload interrupted by
+a stop starts again from the beginning (the session address is kept in memory only, since it works like a password
+for that upload): fine for Shorts of a few megabytes.
