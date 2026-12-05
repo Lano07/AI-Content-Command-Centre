@@ -15,7 +15,7 @@ import {
   Reasons,
   Section,
 } from "../components/ui";
-import { asArray, asRecord, asText, formatDateTime, sentence, timeAgo } from "../lib/format";
+import { asArray, asRecord, asText, formatBytes, formatDateTime, sentence, timeAgo } from "../lib/format";
 import { Link } from "../lib/router";
 import { jobPath, projectPath } from "../lib/routes";
 import { useResource } from "../lib/useResource";
@@ -181,6 +181,36 @@ function ApprovalDetails({
         </>
       );
     }
+    case "upload_private":
+      return (
+        <>
+          <KeyValues
+            items={[
+              ["YouTube channel", `${asText(details.youtube_channel)} (${asText(details.youtube_channel_id)})`],
+              ["Title", asText(details.title)],
+              ["Description", <div className="pre-wrap">{asText(details.description) || "-"}</div>],
+              ["Tags", asArray(details.tags).map(asText).join(", ") || "-"],
+              ["Category", asText(details.category)],
+              ["Privacy", "Private"],
+              ["Made for kids", details.made_for_kids ? "Yes (the channel's audience)" : "No (the channel's audience)"],
+              ["AI label", details.synthetic_media ? "Yes: altered or synthetic content" : "No"],
+              ["Language", asText(details.language)],
+              ["Video", `${asText(details.video)} (${formatBytes(Number(details.size_bytes ?? 0))})`],
+            ]}
+          />
+          {details.asset_id ? (
+            <AssetPreview
+              asset={{
+                id: asText(details.asset_id),
+                filename: asText(details.video),
+                media_type: asText(details.media_type) || "video/mp4",
+                size_bytes: Number(details.size_bytes ?? 0),
+                role: "video",
+              }}
+            />
+          ) : null}
+        </>
+      );
     case "enable_trial_provider":
       return (
         <>

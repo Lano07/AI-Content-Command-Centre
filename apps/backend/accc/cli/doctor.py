@@ -279,7 +279,30 @@ def run_checks(settings: Settings) -> list[Check]:
         "kokoro",
         "ready for narration" if engines["kokoro"] is None else str(engines["kokoro"]),
     )
+
+    # -- YouTube (Milestone 6) ----------------------------------------------------------
+    if not settings.youtube_configured:
+        add("INFO", "youtube", "not set up (optional): see docs/youtube-setup.md")
+    else:
+        add("OK", "youtube", "OAuth client set; connect channels on the Channels page")
+        store = credential_store()
+        add(
+            "OK" if store else "WARN",
+            "credential-store",
+            f"YouTube sign-ins are kept in {store}"
+            if store
+            else "no system credential store found; YouTube sign-in will not work",
+        )
     return checks
+
+
+def credential_store() -> str | None:
+    """The system credential store keyring would use (None if there is none)."""
+    import keyring
+    from keyring.backends.fail import Keyring as Unavailable
+
+    backend = keyring.get_keyring()
+    return None if isinstance(backend, Unavailable) else type(backend).__name__
 
 
 NPM_COMMAND = "npm.cmd" if sys.platform == "win32" else "npm"  # PowerShell may block npm.ps1

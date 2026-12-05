@@ -54,6 +54,11 @@ const TONES: Record<string, Tone> = {
   video_review: "warning",
   video_rejected: "danger",
   blocked: "danger",
+  // YouTube (Milestone 6)
+  uploading: "progress",
+  uploaded: "success",
+  connected: "success",
+  reconnect_needed: "danger",
   // editorial checklist and library
   pass: "success",
   warn: "warning",

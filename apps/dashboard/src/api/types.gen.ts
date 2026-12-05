@@ -65,6 +65,11 @@ export interface AuditEventOut {
   details: Record<string, unknown>;
 }
 
+export interface CategoryOut {
+  id: number;
+  name: string;
+}
+
 export interface ChannelCreate {
   name: string;
   slug?: string | null;
@@ -672,6 +677,10 @@ export interface SessionOut {
   expires_at: string | null;
 }
 
+export interface SignInOut {
+  authorization_url: string;
+}
+
 export interface SourceCreate {
   url: string;
   title: string;
@@ -747,11 +756,56 @@ export interface TakeOut {
 
 export type TransportKind = "http_pull" | "folder" | "kaggle_api" | "none";
 
+export interface UploadCreate {
+  asset_id: string;
+  title: string;
+  description?: string;
+  tags?: string[];
+  category_id?: number;
+}
+
+export interface UploadOut {
+  id: string;
+  project_id: string;
+  channel_id: string;
+  asset_id: string;
+  status: UploadStatus;
+  title: string;
+  description: string;
+  tags: string[];
+  category_id: number;
+  language: string;
+  made_for_kids: boolean;
+  synthetic_media: boolean;
+  privacy: string;
+  youtube_channel_id: string;
+  youtube_title: string;
+  approval_id: string | null;
+  size_bytes: number;
+  bytes_sent: number;
+  attempts: number;
+  next_attempt_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  youtube_video_id: string | null;
+  youtube_state: Record<string, string>;
+  checked_at: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  /** Where the operator edits the video, and makes it public when ready. */
+  studio_url: string | null;
+}
+
 export interface UploadResponse {
   filename: string;
   size: number;
   sha256: string;
 }
+
+export type UploadStatus = "awaiting_approval" | "queued" | "uploading" | "uploaded" | "failed" | "rejected" | "cancelled";
 
 export interface ValidationError {
   loc: (string | number)[];
@@ -810,3 +864,26 @@ export interface WorkflowRefOut {
 }
 
 export type WorkflowStatus = "active" | "deprecated" | "blocked";
+
+export interface YouTubeAccountOut {
+  channel_id: string;
+  youtube_channel_id: string;
+  youtube_title: string;
+  youtube_handle: string;
+  status: YouTubeAccountStatus;
+  status_message: string;
+  connected_by: string;
+  connected_at: string;
+  last_used_at: string | null;
+}
+
+export type YouTubeAccountStatus = "connected" | "reconnect_needed";
+
+/** Is YouTube set up, and which channels are connected (never any token). */
+export interface YouTubeStatusOut {
+  configured: boolean;
+  redirect_uri: string;
+  scopes: string[];
+  categories: CategoryOut[];
+  accounts: YouTubeAccountOut[];
+}

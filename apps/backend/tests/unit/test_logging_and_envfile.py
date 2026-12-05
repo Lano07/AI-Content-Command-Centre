@@ -24,6 +24,26 @@ def test_tokens_and_bearer_headers_are_redacted() -> None:
     assert record.getMessage() == "token=[redacted] header=Bearer [redacted]"
 
 
+def test_sign_in_codes_and_upload_sessions_are_redacted() -> None:
+    # What uvicorn's access log and the HTTP client would otherwise print.
+    access = _record(
+        '%s - "%s %s HTTP/1.1" %d',
+        "127.0.0.1:5000",
+        "GET",
+        "/?state=s3cr3t-state&code=4/0AbCdEf&scope=youtube",
+        303,
+    )
+    RedactSecrets([]).filter(access)
+    assert access.getMessage() == (
+        '127.0.0.1:5000 - "GET /?state=[redacted]&code=[redacted]&scope=youtube HTTP/1.1" 303'
+    )
+    session = _record(
+        "PUT https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=AbC-123"
+    )
+    RedactSecrets([]).filter(session)
+    assert session.getMessage().endswith("uploadType=resumable&upload_id=[redacted]")
+
+
 def test_short_values_are_not_treated_as_secrets() -> None:
     record = _record("abc def")
     RedactSecrets(["abc"]).filter(record)

@@ -6,9 +6,9 @@ ADR-008, ADR-012, ADR-013 and ADR-023 (Kaggle sign-in) in [`decisions.md`](decis
 ## What needs protecting
 
 1. **Your decisions.** Approvals are the gate in front of spending, publishing and deleting. Only you may open it.
-2. **Secrets.** The session key and the three role tokens in `.env`. A later milestone adds OAuth tokens
-   (YouTube). Your Kaggle sign-in is not among them: it stays with the Kaggle CLI, and the command centre never
-   reads it (ADR-023).
+2. **Secrets.** The session key and the three role tokens in `.env`, and your YouTube sign-ins, which live in
+   Windows Credential Manager, not in a file (ADR-032). Your Kaggle sign-in is not among them: it stays with the
+   Kaggle CLI, and the command centre never reads it (ADR-023).
 3. **Your computer and data.** The `data/` folder holds the database and every generated file.
 4. **The zero-spend rule.** No paid service may be called by mistake, by a person or by an agent.
 
@@ -25,7 +25,7 @@ ADR-008, ADR-012, ADR-013 and ADR-023 (Kaggle sign-in) in [`decisions.md`](decis
 | A stale worker overwrites a newer attempt | Every worker call must present the job's current lease token. Only its hash is stored, and comparisons run in constant time. |
 | The agent approves its own requests or switches on a provider | The agent token is refused by those routes (HTTP 403), and the services check the role again. Tests cover this. |
 | Someone guesses a token | Tokens are 256-bit random values compared in constant time. A wrong token waits 0.2 seconds (0.5 seconds at sign-in). |
-| Tokens leak into logs | A logging filter replaces the four secrets and any `Bearer …` value with `[redacted]`. The worker token reaches the worker through the environment, never the command line. |
+| Tokens leak into logs | A logging filter replaces the four secrets, the YouTube client secret, any `Bearer …` value, and the `code`, `state` and `upload_id` values of Google's sign-in and upload addresses with `[redacted]`; the HTTP client's per-request log is off. The worker token reaches the worker through the environment, never the command line. |
 | A paid service is used by accident | The deny-by-default policy (ADR-005). `accc doctor` fails if a Claude API key or paid Claude Code routing is configured, and warns about other paid API keys. |
 | Oversized requests | JSON bodies are limited to 2 MiB. Uploads are limited while they stream (512 MiB overall, less per workflow and media type). |
 | A downloaded model file is replaced or damaged | `accc tools install` checks every file's size and SHA-256 against `config/tools.toml` and refuses a mismatch; a half-downloaded file is never kept. Tool environments are built only from the pinned versions in their `uv.lock`. |
@@ -36,6 +36,9 @@ ADR-008, ADR-012, ADR-013 and ADR-023 (Kaggle sign-in) in [`decisions.md`](decis
 | The agent approves its own script, storyboard or video | Script and storyboard reviews are approvals like any other: only the operator decides them. The editorial checklist can only be ticked by the operator, and the server refuses to approve a video until it is complete. The quality reviewer's report decides nothing. |
 | A music track without the right licence reaches a video | Only the operator adds tracks, with their licence record. The licence rules are checked when a track joins a project and again on every job that uses it; unknown licences are refused everywhere. |
 | An uploaded "music" file is something else | Library uploads are operator-only, limited to MP3 and WAV up to 50 MB, checked against their SHA-256 and their file signature, and served back inside the sandboxing policy. |
+| A video goes public by mistake, or an upload goes out unapproved | The command centre holds only `youtube.upload` and `youtube.readonly`: no permission that can publish, change or delete a video (ADR-031). Every upload body is built with `privacyStatus: "private"`, the client refuses any other, tests hold both, and YouTube's answer is checked. Each upload needs your `upload_private` approval; just before sending, the file's SHA-256 and the connected YouTube channel are checked again. |
+| Your YouTube sign-in leaks | Refresh tokens live in Windows Credential Manager (ADR-032), never in the database, `.env`, logs, API answers or the dashboard; access tokens live in memory for one upload. Only you can connect or disconnect; disconnecting withdraws the grant at Google. |
+| Someone completes a YouTube sign-in you did not start | The unauthenticated callback only finishes a sign-in you started in the dashboard: a random 256-bit `state`, used once, expiring after ten minutes, with a PKCE verifier that never leaves the server. Anything else lands on "expired". |
 | Claude Code reads a token to download a file | `accc assets download` fetches files with the agent token inside the CLI and checks their SHA-256; Claude Code never needs to see a token. Drafts go to the git-ignored `drafts/` folder. |
 
 ## Secrets

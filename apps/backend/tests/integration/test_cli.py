@@ -114,3 +114,21 @@ def test_node_versions_are_read_for_the_dashboard_check() -> None:
     for text in ("", "v22.1", "node 22", "v22.x.1"):
         assert parse_node_version(text) is None
     assert (20, 11, 1) < MIN_NODE <= (22, 23, 5)
+
+
+def test_doctor_reports_youtube(cli_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner.invoke(app, ["init"])
+    plain = runner.invoke(app, ["doctor"])
+    assert "[INFO] youtube" in plain.output and "docs/youtube-setup.md" in plain.output
+    assert "credential-store" not in plain.output
+
+    monkeypatch.setenv("ACCC_YOUTUBE_CLIENT_ID", "id.apps.googleusercontent.com")
+    monkeypatch.setenv("ACCC_YOUTUBE_CLIENT_SECRET", "a-desktop-client-secret")
+    monkeypatch.setattr("accc.cli.doctor.credential_store", lambda: "WinVaultKeyring")
+    ready = runner.invoke(app, ["doctor"])
+    assert "[  OK] youtube" in ready.output
+    assert "[  OK] credential-store" in ready.output and "WinVaultKeyring" in ready.output
+    assert "a-desktop-client-secret" not in ready.output
+    monkeypatch.setattr("accc.cli.doctor.credential_store", lambda: None)
+    missing = runner.invoke(app, ["doctor"])
+    assert "[WARN] credential-store" in missing.output

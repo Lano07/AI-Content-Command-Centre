@@ -33,6 +33,7 @@ from accc.services.providers_ops import requeue_waiting_jobs
 from accc.services.runtime import Runtime
 from accc.services.scripts import decide_script
 from accc.services.storyboards import decide_storyboard
+from accc.services.uploads import decide_upload
 
 Handler = Callable[[Session, Runtime, Actor, Approval, bool], None]
 
@@ -125,6 +126,7 @@ HANDLERS: dict[str, Handler] = {
     ApprovalAction.ENABLE_TRIAL_PROVIDER: _enable_trial_provider,
     ApprovalAction.APPROVE_SCRIPT: decide_script,
     ApprovalAction.APPROVE_STORYBOARD: decide_storyboard,
+    ApprovalAction.UPLOAD_PRIVATE: decide_upload,
 }
 
 

@@ -430,3 +430,66 @@ class LibraryItem(TimestampMixin, Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="active")
     created_by: Mapped[str] = mapped_column(String(80))
+
+
+# -- publishing (Milestone 6) -------------------------------------------------------------
+
+
+class YouTubeAccount(TimestampMixin, Base):
+    """A command-centre channel's connection to a YouTube channel (ADR-031).
+
+    The refresh token is not here (ADR-032): it lives in the operator's system credential store
+    (Windows Credential Manager), under ``accc.services.tokens.token_key(channel_id)``.
+    """
+
+    __tablename__ = "youtube_accounts"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"), unique=True)
+    youtube_channel_id: Mapped[str] = mapped_column(String(64))
+    youtube_title: Mapped[str] = mapped_column(String(200), default="")
+    youtube_handle: Mapped[str] = mapped_column(String(200), default="")
+    scopes: Mapped[list[Any]] = mapped_column(default=list)
+    status: Mapped[str] = mapped_column(String(24), default="connected")
+    status_message: Mapped[str] = mapped_column(Text, default="")
+    connected_by: Mapped[str] = mapped_column(String(80))
+    connected_at: Mapped[datetime] = mapped_column(default=_now)
+    last_used_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class Upload(TimestampMixin, Base):
+    """One video's private upload to YouTube: its details, the approval and the progress."""
+
+    __tablename__ = "uploads"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"), index=True)
+    asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"), index=True)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    title: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[Any]] = mapped_column(default=list)
+    category_id: Mapped[int] = mapped_column(default=24)
+    language: Mapped[str] = mapped_column(String(16), default="en")
+    # From the channel's audience and the editorial checklist, when the upload was prepared.
+    made_for_kids: Mapped[bool] = mapped_column(default=False)
+    synthetic_media: Mapped[bool] = mapped_column(default=True)
+    # Always "private" (ADR-031); kept so the record says what was sent.
+    privacy: Mapped[str] = mapped_column(String(16), default="private")
+    youtube_channel_id: Mapped[str] = mapped_column(String(64))
+    youtube_title: Mapped[str] = mapped_column(String(200), default="")
+    approval_id: Mapped[str | None] = mapped_column(ForeignKey("approvals.id"), default=None)
+    size_bytes: Mapped[int] = mapped_column(default=0)
+    bytes_sent: Mapped[int] = mapped_column(default=0)
+    attempts: Mapped[int] = mapped_column(default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(default=None)
+    started_at: Mapped[datetime | None] = mapped_column(default=None)
+    finished_at: Mapped[datetime | None] = mapped_column(default=None)
+    youtube_video_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    # What YouTube last said about the video: uploadStatus, privacyStatus, processingStatus...
+    youtube_state: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    checked_at: Mapped[datetime | None] = mapped_column(default=None)
+    error_code: Mapped[str | None] = mapped_column(String(64), default=None)
+    error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    created_by: Mapped[str] = mapped_column(String(80))

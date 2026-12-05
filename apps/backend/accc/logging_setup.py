@@ -8,6 +8,9 @@ import re
 from accc.config import Settings
 
 _BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+")
+# Google's one-time sign-in code and state (in the callback's address) and a resumable upload's
+# session id (it works like a password for that upload) are kept out of logs too.
+_QUERY_SECRETS = re.compile(r"(?i)([?&](?:code|state|upload_id)=)[^&\s\"']+")
 
 
 class RedactSecrets(logging.Filter):
@@ -20,7 +23,7 @@ class RedactSecrets(logging.Filter):
             message = record.getMessage()
         except Exception:
             return True
-        redacted = _BEARER.sub(r"\1[redacted]", message)
+        redacted = _QUERY_SECRETS.sub(r"\1[redacted]", _BEARER.sub(r"\1[redacted]", message))
         for secret in self.secrets:
             redacted = redacted.replace(secret, "[redacted]")
         if redacted != message:
@@ -37,6 +40,7 @@ def configure_logging(settings: Settings, level: str = "INFO") -> None:
             settings.operator_token,
             settings.agent_token,
             settings.worker_token,
+            settings.youtube_client_secret,
         )
         if s is not None
     ]
@@ -50,3 +54,5 @@ def configure_logging(settings: Settings, level: str = "INFO") -> None:
         logger = logging.getLogger(name)
         logger.handlers[:] = []
         logger.propagate = True
+    # The HTTP client logs every request's address at INFO; only its warnings are useful here.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

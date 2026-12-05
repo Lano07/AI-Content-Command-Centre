@@ -298,3 +298,10 @@ def require_complete(session: Session, asset: Asset) -> None:
             code="checklist_incomplete",
             missing=state.missing,
         )
+
+
+def music_credits(session: Session, asset: Asset) -> list[str]:
+    """The credit lines the music's licences ask for, for the video's description."""
+    job = session.get(Job, asset.job_id) if asset.job_id else None
+    music = _music_inputs(session, job)
+    return [str(m.meta["attribution"]) for m in music if (m.meta or {}).get("attribution")]
