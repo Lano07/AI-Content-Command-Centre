@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     # YouTube (Milestone 6): your own Google Cloud OAuth client of type "Desktop app".
     youtube_client_id: str | None = None
     youtube_client_secret: SecretStr | None = None
+    # VODPulseClips (Milestone 7): the folder where it saves finished clips. Read only: the
+    # command centre lists and copies clips from it, and never writes, moves or deletes there.
+    clips_folder: Path | None = None
+    clips_settle_seconds: int = Field(default=60, ge=0, le=3600)  # younger files: still writing
 
     secret_key: SecretStr | None = None
     operator_token: SecretStr | None = None
@@ -79,6 +83,14 @@ class Settings(BaseSettings):
     def _strip_host(cls, value: str) -> str:
         return value.strip()
 
+    @field_validator("clips_folder", mode="before")
+    @classmethod
+    def _blank_folder(cls, value: object) -> object:
+        # An empty ACCC_CLIPS_FOLDER= line means "not set", not the current folder.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
     # -- resolved paths ------------------------------------------------------
     def _resolve(self, path: Path) -> Path:
         return path if path.is_absolute() else (self.home / path)
@@ -90,6 +102,13 @@ class Settings(BaseSettings):
     @property
     def media_path(self) -> Path:
         return self.data_path / "media"
+
+    @property
+    def clips_path(self) -> Path | None:
+        """The clips folder (``ACCC_CLIPS_FOLDER``), or None when it is not set."""
+        if self.clips_folder is None:
+            return None
+        return self._resolve(self.clips_folder.expanduser())
 
     @property
     def staging_path(self) -> Path:
