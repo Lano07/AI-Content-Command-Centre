@@ -35,9 +35,16 @@ replaces the old one; don't rewrite history. Format: context, decision, conseque
 | [ADR-028](#adr-028-an-editorial-checklist-guards-the-final-approval) | An editorial checklist guards the final approval | Accepted (M4) |
 | [ADR-029](#adr-029-claude-code-roles-a-skill-coordinates-subagents-write-and-review) | Claude Code roles: a skill coordinates, subagents write and review | Accepted (M4) |
 | [ADR-030](#adr-030-visual-quality-style-in-the-render-takes-and-sharpening-in-sdxl) | Visual quality: style in the render, takes and sharpening in SDXL | Accepted (VQ) |
+| [ADR-031](#adr-031-private-youtube-uploads-two-scopes-an-approval-and-publishing-in-youtube-studio) | Private YouTube uploads: two scopes, an approval, and publishing in YouTube Studio | Accepted (M6) |
+| [ADR-032](#adr-032-youtube-sign-ins-live-in-the-system-credential-store-keyring) | YouTube sign-ins live in the system credential store (`keyring`) | Accepted (M6) |
+| [ADR-033](#adr-033-uploads-run-inside-accc-serve-one-at-a-time) | Uploads run inside `accc serve`, one at a time | Accepted (M6) |
+| [ADR-034](#adr-034-characters-stay-consistent-because-their-pictures-are-reused-not-redrawn) | Characters stay consistent because their pictures are reused, not redrawn | Accepted (M5) |
+| [ADR-035](#adr-035-low-compute-animation-cut-outs-over-backgrounds-timed-to-the-dialogue) | Low-compute animation: cut-outs over backgrounds, timed to the dialogue | Accepted (M5) |
+| [ADR-036](#adr-036-kids-content-an-audience-setting-and-five-more-things-only-the-operator-confirms) | Kids content: an audience setting and five more things only the operator confirms | Accepted (M5) |
+| [ADR-037](#adr-037-moving-scenes-wan-22-turns-the-approved-pictures-into-clips) | Moving scenes: Wan 2.2 turns the approved pictures into clips | Accepted (M8) |
 
 ADR-001 to ADR-014: decided 4 December 2026, Milestone 1. ADR-015 to ADR-020: 4 December 2026, Milestone 2.
-ADR-021 to ADR-023: 4 December 2026, Milestone 3.
+ADR-021 to ADR-023: 4 December 2026, Milestone 3. ADR-037: 22 December 2026, Milestone 8.
 
 ---
 
@@ -701,7 +708,9 @@ states no charge, and its default quota needs no billing account.
 
 **Consequences.**
 - One Google Cloud project with a "Desktop app" OAuth client, created by the operator (docs/youtube-setup.md). Its
-  consent screen should be "In production": in "Testing" Google expires refresh tokens after 7 days.
+  consent screen stays in "Testing" with the operator as its test user, so Google ends the sign-in after 7 days and the
+  Channels page asks to connect again. (Update, 21 Dec 2026: "In production" avoids that, but Google now asks for a
+  public homepage and privacy policy first.)
 - Scheduling and public release stay manual (YouTube Studio). Thumbnails, playlists and captions upload are not done:
   each would need a wider scope.
 - Approval decisions, connections and every upload step are in the audit log.
@@ -812,3 +821,82 @@ item now names characters too.
 **Consequences.** A kids video cannot be approved, or uploaded, until those items are ticked. Changing a channel's
 audience after a video was approved means that video's kids items were never confirmed, so its upload is refused;
 produce it again. The checklist is a guide, not legal advice.
+
+## ADR-037: Moving scenes: Wan 2.2 turns the approved pictures into clips
+
+**Context.** You asked for scenes that move, instead of still pictures with camera moves and transitions. The model has
+to be free, allowed on a monetised channel (its code and its weights), small enough for Kaggle's free GPUs, quick
+enough for about 30 GPU hours a week, and it must keep the look of the pictures you approved. Checked on 22 December
+2026:
+
+| Model | Licence of the weights | Verdict |
+| :- | :- | :- |
+| **Wan 2.2 I2V-A14B + LightX2V's 4-step version** | Apache-2.0, both | **Chosen** |
+| FastWan 2.2 TI2V-5B | Apache-2.0 | Allowed and faster, but made for text-to-video: people report faces that change when it starts from a picture |
+| Wan 2.2 TI2V-5B Turbo (quanhaol) | CC BY-NC-SA 4.0 | Refused: non-commercial |
+| LTX-2.5 | LTX-2.x Community License | Refused: conditional (revenue limit, gated) |
+| HunyuanVideo 1.5 | Tencent licence | Refused: conditional (not in the EU, UK or South Korea) |
+| Kandinsky 6.0 Lite | MIT, but ships HunyuanVideo's VAE | Refused: conditional, through that file |
+| MiniMax H3 | Own licence | Refused: conditional (not in the US, EU, UK or South Korea) |
+| SANA-Video 2.x, LongCat-Video, PAN2, Motif-Video-2B | Mixed | Too large or too slow for a T4 |
+
+**Decision.**
+- **From picture to clip, not from text to clip.** A picture takes seconds and a clip takes minutes, so you still
+  choose among the pictures first, and only the chosen one is brought to life. It is the clip's first frame, so the
+  channel's style, the people and the setting carry over.
+- **Each scene says what moves.** Storyboard scenes gain an `action` ("the emus sprint through the wheat, dust rising
+  behind them"); the scene's camera move is added to it. The scene's length comes from the narration's timing.
+- **`video.wan-scenes` runs on Kaggle's two T4s.** Wan 2.2 A14B is two 14B networks, one for the movement and one for
+  the detail; in a 4-bit format each fits one GPU, and LightX2V's version needs four steps instead of forty. It works
+  at 480x832 and 16 frames a second; Real-ESRGAN enlarges every frame to 1080x1920 and RIFE adds the frames in between
+  for 30 a second. Everything is pinned to exact versions.
+- **The pictures travel inside the script.** A Kaggle script cannot bring files along, and uploading a dataset first
+  would leave your pictures in a second place to clean up. Eight pictures at the model's size fit in Kaggle's 1 MB.
+- **A run is never repeated by itself.** Image jobs try again after a passing problem; a clip job may have used an hour
+  of the week's GPU time, so you decide. A run that is cut short hands over the clips it finished.
+- **An interrupted job goes back to its own run.** A clip job lasts long enough for a laptop to fall asleep, and until
+  now the job's next attempt would have started a second run and ignored the first. The worker now writes down which
+  run belongs to which job and waits for that one (image jobs too), rides out network trouble, and asks Windows to stay
+  awake while a job runs.
+- **Clips are ingredients** (role `clips`), not finished videos: approving a clip job means you watched the clips. They
+  need no editorial checklist and cannot be uploaded; only the finished video can.
+- **The still picture is always the way out.** Each scene plays its clip or shows its picture, as you choose; a scene
+  whose clip failed or looks wrong keeps its picture and camera move. A clip belongs to the picture it was made from,
+  so choosing another take drops it.
+- **On by default** for Shorts with SDXL pictures; `"moving_scenes": false` in the channel profile, or the checkbox when
+  you produce, turns it off. Episodes keep their cut-out animation (ADR-035).
+- **Helper models obey the licence rules too.** A workflow names the other models it uses
+  (`engine_config.helper_models`), and the policy checks them like the main one, on the job and on every video made from
+  its files.
+- **Slower pace.** Moving scenes last 3 to 5 seconds (stills 2 to 3), so a 40-second Short needs 9 to 12 scenes. The
+  model makes at most 5 seconds; a longer scene plays its clip a little slower, then holds the last frame.
+
+**Tried before it was built in.** With the real model files, on a processor instead of a GPU (22 December 2026):
+
+- An old major in oil paint slowly turned his head and looked at the viewer, as asked. Face, uniform and brush strokes
+  stayed the same; only the hat changed shape a little. The first frame matches the picture (36 dB), and colour and
+  brightness stay steady.
+- Two emus went through the whole script, from picture to finished 1080x1920 clip. Asked only to run to the right, they
+  left the picture after a second and a half, and the model gave one of them a beak on its back. With the same picture
+  and starting noise, but told that "the camera follows them at the same speed, so both birds stay in the middle of the
+  picture", both stayed in view and kept their shape. The storyboard instructions now ask for that.
+- Kaggle's T4 works in half precision, which breaks above 65,504; the largest number inside the model was 1,208. The
+  parts around the model give the same result there: frames differ by 0.02 of 255 on average, enlarging and smoothing
+  by less than 0.01, and the reading of the texts by 0.2 to 0.5 per cent.
+- These clips had the model's smallest length, 33 frames (2 seconds).
+- Not known until the first run on a GPU: how many minutes a clip takes. The longest clip should need about 14 of the
+  T4's 16 GB (worked out from the model's code); if it does not fit, the script makes a shorter one.
+
+**Found on the way: slightly wrong colours in every render.** FFmpeg converted the pictures with the colour formula for
+SD video, without saying so in the file, and players assume the HD formula: a red of (200, 40, 30) was shown as
+(213, 54, 27). Renders now use the HD formula (BT.709) and say so, and the export checks look for it. Pictures and
+video now match within one step per colour. It applies to every render version and to kids' episodes.
+
+**Consequences.**
+- One more approval round per Short: approve the clip job, then watch the clips.
+- GPU time becomes the thing to watch. The job page shows the minutes each run took, and a single scene can be tried
+  first.
+- Clips are made from your own approved pictures, which travel in private notebooks to Kaggle's servers, as the image
+  prompts already did.
+- Not done: sound made by the video model, clips longer than 5 seconds, characters that stay the same across scenes,
+  and moving scenes in kids' episodes.

@@ -40,6 +40,22 @@ nothing looks like a real person, a brand or a logo. If a scene had several take
 (`uv run accc productions takes <production-id>`) and another take looks clearly better,
 say which, so the operator can choose it and render again.
 
+**Moving scenes.** The report's `scenes` say which ones play a clip (`"source": "clip"`).
+One frame does not show how a clip moves, so take three from each (near its start, middle
+and end) and compare them:
+
+```bash
+ffmpeg -loglevel error -ss <start> -t <length> -i <video file> -vf "fps=3/<length>,scale=360:-2,tile=3x1" -frames:v 1 drafts/<project-id>/review/clip-01.png
+```
+
+Look for a face or an animal that turns into another one, limbs that appear, merge or
+bend the wrong way, objects that melt or pop in, writing that crawls, a background that
+warps, a subject that leaves the picture, and a "movement" that is only a freeze. For a
+bad clip, name the scene and say what to do: make the clip again
+(`uv run accc productions animate <production-id> --scenes 4`, perhaps with a simpler
+`--action`), or keep that scene's picture
+(`uv run accc productions takes <production-id> --clip 4=still`).
+
 ## 3. Check the facts
 
 For each stated fact in the script, open its source (WebFetch) and confirm it really

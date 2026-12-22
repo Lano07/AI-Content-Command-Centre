@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from accc_worker.context import JobContext
-from accc_worker.handlers import ffmpeg, kaggle, kokoro, mock
+from accc_worker.handlers import ffmpeg, kaggle, kaggle_clips, kokoro, mock
 from accc_worker.protocol import ProducedFile
 
 Handler = Callable[[JobContext], list[ProducedFile]]
@@ -18,6 +18,7 @@ _REGISTRY: dict[tuple[str, str], Handler] = {
     ("ffmpeg", "editing.animated-episode"): ffmpeg.animated_episode,
     ("diffusers", "image.sdxl-scenes"): kaggle.scene_images,
     ("diffusers", "image.character-sheet"): kaggle.character_sheets,
+    ("diffusers", "video.wan-scenes"): kaggle_clips.scene_clips,
 }
 
 

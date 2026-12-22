@@ -47,7 +47,7 @@ from accc.ids import new_id
 from accc.schemas.publishing import UploadCreate, UploadOut
 from accc.services import audit, editorial, storage
 from accc.services.approvals import create_approval
-from accc.services.assets import get_asset
+from accc.services.assets import get_asset, is_finished_video
 from accc.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError
 from accc.services.runtime import Runtime
 from accc.services.tokens import TokenStoreError
@@ -117,8 +117,8 @@ def upload_out(upload: Upload) -> UploadOut:
 def prepare(session: Session, actor: Actor, data: UploadCreate) -> Upload:
     """Prepare a private upload of an approved video; it waits for the operator's approval."""
     asset = get_asset(session, data.asset_id)
-    if asset.kind != "video":
-        raise Invalid("only a video can be uploaded to YouTube", code="not_a_video")
+    if not is_finished_video(asset):
+        raise Invalid("only a finished video can be uploaded to YouTube", code="not_a_video")
     if asset.status != AssetStatus.APPROVED:
         raise Conflict(
             f"only a video the operator approved can be uploaded; this one is {asset.status}",

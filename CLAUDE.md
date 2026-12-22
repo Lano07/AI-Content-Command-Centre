@@ -45,7 +45,7 @@ on a Windows laptop (no discrete GPU). Agents and workers *request* work; the op
 | `config/tools.toml` | Model files `accc tools install` downloads, with size, SHA-256 and licence |
 | `apps/backend/accc/services/youtube*.py`, `uploads.py` | Google sign-in, the YouTube client and private uploads (ADR-031 to 033) |
 | `tools/kokoro/` | Isolated environment for Kokoro narration (pinned by its own `uv.lock`; never import it from `accc`) |
-| `tools/kaggle/` | Isolated Kaggle CLI for image jobs on Kaggle's free GPUs (`accc_worker/remote/` holds the script run there) |
+| `tools/kaggle/` | Isolated Kaggle CLI for image and video jobs on Kaggle's free GPUs (`accc_worker/remote/` holds the scripts run there) |
 | `workflows/<engine>/<name>.vN.json` | Versioned workflow definitions; immutable once registered |
 | `channels/`, `creative-library/` | Channel profile templates (`channels/entertainment/`, `channels/kids/`); how the music library works |
 | `.claude/skills/`, `.claude/agents/` | `command-centre` and `production-manager` skills; `scriptwriter`, `storyboard-artist`, `quality-reviewer` subagents |
@@ -85,8 +85,9 @@ uv run accc scripts create --project <id> --file drafts/<id>/script-v1.json
 uv run accc scripts wait <script-id>                 # until the operator decides (gives up after 9 min)
 uv run accc storyboards create --project <id> --file drafts/<id>/storyboard-v1.json
 uv run accc storyboards produce <storyboard-id> [--music <asset-id>]
-uv run accc productions wait <production-id> --until ready   # then: render, wait --until video
-uv run accc productions takes <production-id>        # takes per scene; --choose 3=<asset-id> (with the operator's OK)
+uv run accc productions wait <production-id> --until ready   # then: animate, render, wait --until video
+uv run accc productions takes <production-id>        # takes and clips; --choose 3=<asset-id>, --clip 3=still (operator's OK)
+uv run accc productions animate <production-id> --scenes 1   # pictures become clips on Kaggle (ADR-037); default: all scenes
 uv run accc reviews report <video-asset-id> --file drafts/<id>/review/report.json
 uv run accc library list                             # music with licences; `library use <id> --project <id>`
 uv run accc characters list --channel <id>            # kids: the cast; also create, draw, version (operator approves)

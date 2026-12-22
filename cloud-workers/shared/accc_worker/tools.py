@@ -11,6 +11,7 @@ Kokoro environment and model files; FFmpeg comes from your system (on Windows:
     ACCC_CAPTION_FONT           font file for burned-in captions (default: a bold system font)
     ACCC_KAGGLE_USERNAME        your Kaggle username, for image jobs on Kaggle's free GPUs
     ACCC_KAGGLE_CLI             the Kaggle CLI program (default: tools/kaggle/.venv)
+    ACCC_WORKER_STATE_DIR       where the worker keeps notes between jobs (``data/worker``)
 
 The Kaggle credential itself is never read here: the Kaggle CLI finds it on its own.
 """
@@ -59,6 +60,8 @@ class ToolConfig:
     kaggle_username: str | None = None
     #: The command that runs the Kaggle CLI; by default the one in tools/kaggle/.venv.
     kaggle_command: tuple[str, ...] | None = None
+    #: Notes that outlive a job, such as which Kaggle run belongs to it. None: no notes.
+    state_dir: Path | None = None
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None) -> ToolConfig:
@@ -74,6 +77,9 @@ class ToolConfig:
             caption_font=Path(font) if font else find_caption_font(env.get("WINDIR", "C:/Windows")),
             kaggle_username=(env.get("ACCC_KAGGLE_USERNAME") or "").strip() or None,
             kaggle_command=(env["ACCC_KAGGLE_CLI"],) if env.get("ACCC_KAGGLE_CLI") else None,
+            state_dir=Path(env["ACCC_WORKER_STATE_DIR"]).resolve()
+            if env.get("ACCC_WORKER_STATE_DIR")
+            else None,
         )
 
     # -- Kokoro ----------------------------------------------------------------------

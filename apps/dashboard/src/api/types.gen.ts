@@ -1,6 +1,12 @@
 // Generated from the command centre's API schema by `uv run python -m accc.api.typescript`.
 // Do not edit by hand: change the Pydantic schemas, then regenerate.
 
+export interface AnimateRequest {
+  scenes?: number[] | null;
+  actions?: Record<string, string>;
+  seed?: number | null;
+}
+
 export type ApprovalAction = "run_generation" | "accept_result" | "delete_project" | "delete_asset" | "upload_private" | "publish_public" | "schedule_publish" | "connect_account" | "enable_trial_provider" | "approve_script" | "approve_storyboard" | "approve_character";
 
 export interface ApprovalDecision {
@@ -568,6 +574,7 @@ export interface ProduceRequest {
   voice?: string | null;
   speed?: number | null;
   music_asset_id?: string | null;
+  moving_scenes?: boolean | null;
 }
 
 export interface ProductionOut {
@@ -579,6 +586,7 @@ export interface ProductionOut {
   settings: Record<string, unknown>;
   narration_job_id: string | null;
   image_job_ids: string[];
+  clip_job_ids: string[];
   render_job_id: string | null;
   created_by: string;
   created_at: string;
@@ -743,11 +751,22 @@ export type RequestStatus = "proposed" | "open" | "in_progress" | "done" | "decl
 
 export type Role = "operator" | "agent" | "worker" | "system";
 
+export interface SceneClipOut {
+  asset_id: string;
+  picture_asset_id: string | null;
+  action: string;
+  seconds: number;
+  seed: number | null;
+  status: string;
+  content_url: string;
+}
+
 export interface SceneIn {
   narration: string;
   visual: string;
   notes?: string;
   motion?: "auto" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "pan_up" | "pan_down" | "still";
+  action?: string;
   speaker?: string | null;
   cast?: CastIn[];
 }
@@ -758,6 +777,7 @@ export interface SceneOut {
   notes: string;
   words: number;
   motion: string;
+  action: string;
   speaker: string | null;
   speaker_name: string | null;
   cast: CastOut[];
@@ -766,8 +786,12 @@ export interface SceneOut {
 export interface SceneTakesOut {
   scene: number;
   visual: string;
+  action: string;
   chosen: string | null;
   takes: TakeOut[];
+  chosen_clip: string | null;
+  clips: SceneClipOut[];
+  clip_on_its_way: boolean;
 }
 
 export interface ScriptCreate {
@@ -868,7 +892,8 @@ export interface SystemStatusOut {
 }
 
 export interface TakeChoices {
-  choices: Record<string, string>;
+  choices?: Record<string, string>;
+  clips?: Record<string, string | null>;
 }
 
 export interface TakeOut {

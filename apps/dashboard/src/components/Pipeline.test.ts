@@ -33,10 +33,12 @@ describe("pipeline helpers", () => {
     expect(musicType(file("song.flac", "audio/flac"))).toBeNull();
   });
 
-  it("finds the video among a job's results (it needs the checklist)", () => {
-    const asset = (id: string, media_type: string) => ({ id, filename: id, media_type, size_bytes: 1, role: "x" });
-    expect(videoOf([asset("r", "application/json"), asset("v", "video/mp4")])?.id).toBe("v");
-    expect(videoOf([asset("i", "image/png")])).toBeUndefined();
+  it("finds the finished video among a job's results (it needs the checklist)", () => {
+    const asset = (role: string, media_type: string) => ({ id: role, filename: role, media_type, size_bytes: 1, role });
+    expect(videoOf([asset("report", "application/json"), asset("video", "video/mp4")])?.id).toBe("video");
+    expect(videoOf([asset("image", "image/png")])).toBeUndefined();
+    // Scene clips are ingredients: they are watched, not checked against the list.
+    expect(videoOf([asset("clips", "video/mp4")])).toBeUndefined();
   });
 });
 

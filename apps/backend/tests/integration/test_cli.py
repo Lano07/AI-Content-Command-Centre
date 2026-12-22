@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import io
 import shutil
 import socket
+import sys
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
-from accc.cli import app
+from accc.cli import app, main
 from accc.cli.agent import _parse_params
 from accc.cli.doctor import MIN_NODE, parse_node_version
 from accc.config import get_settings, load_settings
@@ -91,6 +97,33 @@ def test_agent_commands_explain_when_the_server_is_down(cli_home: Path) -> None:
     result = runner.invoke(app, ["jobs", "list"])
     assert result.exit_code == 1
     assert "cannot reach the command centre" in result.output
+
+
+def test_a_jobs_log_shows_why_it_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    job: dict[str, Any] = {
+        "id": "job_1", "title": "Moving scene 1", "status": "failed", "attempt": 1,
+        "max_attempts": 3, "progress": 0.5, "progress_message": "", "events": [], "assets": [],
+        "workflow_id": "video.wan-scenes@1", "provider_id": "kaggle-free",
+        "error_code": "kaggle_run_failed", "error_message": "the Kaggle run failed: ValueError",
+        "metrics": {"minutes_on_kaggle": 12.4, "peak_gpu_memory_gb": None, "without_clip": []},
+        "log_tail": '10:00:01 kaggle: error\n10:00:02 on Kaggle:   File "run.py", line 7',
+    }  # fmt: skip
+    client = SimpleNamespace(get=lambda path: job)
+    monkeypatch.setattr("accc.cli.agent.api", lambda server: nullcontext(client))
+    shown = runner.invoke(app, ["jobs", "show", "job_1"])
+    assert shown.exit_code == 0, shown.output
+    assert "measured: minutes_on_kaggle=12.4\n" in shown.output
+    assert shown.output.rstrip().endswith('on Kaggle:   File "run.py", line 7')
+
+
+def test_characters_the_console_does_not_know_stop_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    printed = io.BytesIO()
+    console = io.TextIOWrapper(printed, encoding="cp1252")  # what Windows uses for a pipe
+    monkeypatch.setattr(sys, "stdout", console)
+    monkeypatch.setattr("accc.cli.app", lambda: typer.echo("90%|\u2588\u2588| Pip's caf\u00e9"))
+    main()
+    console.flush()
+    assert printed.getvalue().decode("cp1252").strip() == "90%|??| Pip's caf\u00e9"
 
 
 def test_parameters_from_the_command_line() -> None:

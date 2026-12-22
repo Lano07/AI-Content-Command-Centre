@@ -1,0 +1,149 @@
+{
+  "key": "video.wan-scenes",
+  "version": 1,
+  "name": "Moving scenes with Wan 2.2 (Kaggle GPU)",
+  "description": "Turns scene pictures into short video clips with Wan 2.2 (image-to-video, 14B, 4-step version by LightX2V) on free Kaggle GPUs, in a private, headless notebook run. Each picture becomes the first frame of its clip, and its motion text says what moves. Clips are enlarged to 1080x1920 (Real-ESRGAN) and smoothed to 30 frames a second (RIFE).",
+  "engine": "diffusers",
+  "capability": "video",
+  "model": "wan2.2-i2v-a14b-lightx2v",
+  "providers": [
+    "kaggle-free"
+  ],
+  "inputs": [
+    {
+      "role": "pictures",
+      "media_types": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ],
+      "min_count": 1,
+      "max_count": 8
+    }
+  ],
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "motions",
+      "seconds"
+    ],
+    "properties": {
+      "motions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "minItems": 1,
+        "maxItems": 8,
+        "description": "One per picture, in order: what moves, and how (for example: The emus sprint towards us, dust rising behind them. The camera stays still.)"
+      },
+      "seconds": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 7.5
+        },
+        "minItems": 1,
+        "maxItems": 8,
+        "description": "How long each clip lasts, in order. The model makes at most 5 seconds; longer clips play a little slower"
+      },
+      "size": {
+        "enum": [
+          "480x832",
+          "544x960"
+        ],
+        "default": "480x832",
+        "description": "The size the model works at, before enlarging: the larger one shows more detail, but takes longer and needs more GPU memory"
+      },
+      "seed": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "default": null,
+        "description": "Leave empty for a random seed (it is recorded with each clip)"
+      }
+    }
+  },
+  "outputs": [
+    {
+      "role": "clips",
+      "media_types": [
+        "video/mp4"
+      ],
+      "min_count": 1,
+      "max_count": 8
+    }
+  ],
+  "limits": {
+    "max_runtime_seconds": 12600,
+    "max_output_bytes": 838860800
+  },
+  "engine_config": {
+    "executor": "kaggle",
+    "kernel_slug": "accc-scene-clips",
+    "accelerator": "NvidiaTeslaT4",
+    "helper_models": [
+      "real-esrgan-x4plus",
+      "rife-4.26"
+    ],
+    "models": {
+      "text": {
+        "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+        "revision": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+        "files": [
+          "tokenizer/*",
+          "text_encoder/*"
+        ],
+        "gigabytes": 11.4
+      },
+      "base": {
+        "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+        "revision": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+        "files": [
+          "vae/*",
+          "transformer/config.json"
+        ],
+        "gigabytes": 0.6
+      },
+      "high": {
+        "repo": "Abiray/Wan2.2-LightX2V-260412-4STEP-GGUF",
+        "revision": "907bf4a2f422543d344982afb51ff6d14255c8d2",
+        "file": "high_noise_260412/wan2.2_i2v_A14b_high_noise_lightx2v_4step_720p_260412-Q4_K_M.gguf",
+        "gigabytes": 9.7
+      },
+      "low": {
+        "repo": "Abiray/Wan2.2-LightX2V-260412-4STEP-GGUF",
+        "revision": "907bf4a2f422543d344982afb51ff6d14255c8d2",
+        "file": "low_noise_260412/wan2.2_i2v_A14b_low_noise_lightx2v_4step_720p_260412-Q4_K_M.gguf",
+        "gigabytes": 9.7
+      },
+      "enlarge": {
+        "repo": "Comfy-Org/Real-ESRGAN",
+        "revision": "5fd49b7b278836f48af63ecd314d0f98ab336105",
+        "file": "RealESRGAN_x4plus.safetensors",
+        "gigabytes": 0.1
+      },
+      "smooth": {
+        "repo": "Comfy-Org/Frame-Interpolation",
+        "revision": "aa7009be4d1471ea0bac91d6fe4d7e4b637cbbfc",
+        "file": "frame_interpolation/rife_v4.26.safetensors",
+        "gigabytes": 0.1
+      }
+    },
+    "packages": [
+      "diffusers==0.43.0",
+      "transformers>=5.0",
+      "accelerate>=1.0",
+      "safetensors>=0.4",
+      "gguf>=0.10.0",
+      "imageio-ffmpeg>=0.6"
+    ]
+  }
+}

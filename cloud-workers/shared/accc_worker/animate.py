@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from accc_worker.narration import Timed
-from accc_worker.render import RenderSettings, motion_filter, transition_plan
+from accc_worker.render import HD_TAGS, TO_HD, RenderSettings, motion_filter, transition_plan
 
 POSITIONS = {"left": 0.27, "centre": 0.5, "right": 0.73}
 ENTRANCES = ("none", "slide", "pop")
@@ -131,7 +131,7 @@ def overlay_position(
 
 def character_filter(use: CastUse, height: int) -> str:
     """How a character's picture is prepared: scaled, mirrored, faded in."""
-    parts = [f"scale=-2:{height}", "format=rgba"]
+    parts = [f"scale=-2:{height}:{TO_HD}", "format=yuva420p"]
     if use.flip:
         parts.append("hflip")
     if use.enter == "pop":
@@ -205,7 +205,7 @@ def episode_filtergraph(
         picture = f"[{current}]null"
     else:
         picture = "".join(f"[{s}]" for s in scenes) + f"concat=n={count}:v=1:a=0"
-    chain = [picture, *([grade] if grade else []), *caption_filters, "format=yuv420p"]
+    chain = [picture, *([grade] if grade else []), *caption_filters, "format=yuv420p", HD_TAGS]
     parts.append(",".join(chain) + "[vout]")
     sound = f"aresample=48000,apad=whole_dur={total_seconds:.3f}"
     parts.append(f"[{audio_index}:a]{sound}[aout]")

@@ -120,7 +120,7 @@ def test_a_production_from_storyboard_to_render_job(flow) -> None:  # type: igno
     production = response.json()
     assert production["stage"] == "render_approval"
     job = flow.get_job(production["render_job_id"])
-    assert job["workflow_id"] == "editing.vertical-short@3"
+    assert job["workflow_id"] == "editing.vertical-short@4"
     assert job["parameters"]["scene_words"] == [9, 5, 9]
     assert job["parameters"]["max_duration_seconds"] == 12  # 9.5 s of narration, rounded up + 2
     roles = [item["role"] for item in job["inputs"]]

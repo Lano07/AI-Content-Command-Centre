@@ -202,6 +202,8 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 
 - Refresh tokens for an OAuth app in "Testing" status expire after 7 days. For a personal tool the fix is to set the
   consent screen to "In production" (you will see an "unverified app" screen; limit 100 users) or to re-consent weekly.
+  Update, 21 Dec 2026: Google now asks for a homepage and a privacy policy page before an app can go to production, so
+  the set-up guide keeps the app in Testing and reconnects weekly.
 
 ### 4.5 Disclosure and audience fields exist — Medium
 
@@ -287,6 +289,7 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 - Zero-spend enforced **in code**, deny-by-default provider allowlist.
 - Private-first publishing with separate public approval.
 - Mock provider first; one real free worker only after the mock workflow passes.
-- Image + voice + FFmpeg before large video models.
+- Image + voice + FFmpeg before large video models. (Video models came last, in Milestone 8, once a 14B model with an
+  open licence and a 4-step version could run on two free T4s: ADR-037.)
 - Migrations from day one; SQLite now, PostgreSQL possible later.
 - VODPulseClips stays separate; only a connector, later.

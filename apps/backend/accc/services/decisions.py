@@ -25,6 +25,7 @@ from accc.domain.enums import (
 from accc.schemas.core import ApprovalDecision
 from accc.services import audit, editorial, studio
 from accc.services.approvals import get_approval
+from accc.services.assets import is_finished_video
 from accc.services.characters import decide_character
 from accc.services.errors import Conflict, Forbidden, PolicyDenied
 from accc.services.jobs import block_by_policy, transition
@@ -79,7 +80,7 @@ def _accept_result(
             select(Asset).where(Asset.job_id == job.id, Asset.status == AssetStatus.PENDING_REVIEW)
         )
     )
-    videos = [asset for asset in assets if asset.kind == "video"]
+    videos = [asset for asset in assets if is_finished_video(asset)]
     if approved:
         # A finished video needs its editorial checklist first (ADR-028).
         for video in videos:

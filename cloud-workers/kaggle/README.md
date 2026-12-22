@@ -1,6 +1,7 @@
-# Kaggle worker (Milestone 3)
+# Kaggle worker (Milestones 3 and 8)
 
-Image jobs (`image.sdxl-scenes`) run on Kaggle's free GPUs. Nothing runs on Kaggle between
+Scene images (`image.sdxl-scenes`), character sheets (`image.character-sheet`) and video clips
+(`video.wan-scenes`) are made on Kaggle's free GPUs. Nothing runs on Kaggle between
 jobs, and nothing on Kaggle ever connects to your computer:
 
 1. The worker on your computer claims the job and keeps its lease alive.
@@ -13,6 +14,10 @@ jobs, and nothing on Kaggle ever connects to your computer:
 
 The script is `cloud-workers/shared/accc_worker/remote/sdxl_scenes.py`; the code that drives
 the Kaggle CLI is `accc_worker/kaggle.py` and `accc_worker/handlers/kaggle.py`.
+
+Video clips use a notebook of their own, `accc-scene-clips`, and the script
+`remote/wan_scenes.py`. The pictures travel inside it, and the clips come back the same way.
+How it works: [`docs/cloud-workers.md`](../../docs/cloud-workers.md), "Video clips on Kaggle".
 
 ## Setting it up (only you can do these steps)
 
@@ -28,17 +33,19 @@ page, and restart the worker. `uv run accc tools check` shows what is still miss
 
 Your sign-in stays with the Kaggle CLI: the command centre never reads it or passes it on.
 
-## Free quota facts (checked 4 December 2026)
+## Free quota facts (checked 22 December 2026)
 
 From the [Kaggle notebooks documentation](https://www.kaggle.com/docs/notebooks), as
 recorded in `config/providers.toml` (`kaggle-free`):
 
 - About 30 GPU hours per week (the number varies; see your account settings).
-- Sessions of up to 12 hours on a T4 or P100 GPU (jobs ask for a T4: the newest torch
-  builds no longer support the P100).
+- Sessions of up to 12 hours. A GPU session has two T4s with 16 GB each, and an hour of it
+  counts as one hour of the quota. (Kaggle retired the older P100 in September 2026.)
 - Phone verification is needed for GPU and internet access.
 
 Each job pays a few minutes of start-up (queue, package install, the 7.1 GB model download),
-so put several scenes in one job (up to 8). Re-check the documentation and terms at least
+so put several scenes in one job (up to 8). A clip job downloads about 32 GB of model files
+first, which is why it takes longer to start and why one job should hold all the scenes you
+want. The job page shows afterwards how many minutes a run really took. Re-check the documentation and terms at least
 every 180 days and update `verified_on`: the policy refuses the provider once its facts are
 older than that.

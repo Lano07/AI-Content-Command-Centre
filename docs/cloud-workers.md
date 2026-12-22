@@ -28,7 +28,7 @@ that are ready on this computer:
 | `mock` | `mock.placeholder-image`, `mock.narration` | nothing: placeholder PNG, tone WAV and SRT, no GPU, no network |
 | `kokoro` | `voice.kokoro-narration` (v2: dialogue) | `uv run accc tools install` (isolated environment + model files) |
 | `ffmpeg` | `editing.vertical-short`, `editing.animated-episode` | FFmpeg with `drawtext`, `zoompan`, `loudnorm`, `ebur128`, `libx264` and `aac` (full builds have them; Windows: `winget install Gyan.FFmpeg`), and a bold font |
-| `diffusers` | `image.sdxl-scenes`, `image.character-sheet` (run on Kaggle) | `uv run accc tools install kaggle`, your Kaggle sign-in, and `ACCC_KAGGLE_USERNAME` in `.env` |
+| `diffusers` | `image.sdxl-scenes`, `image.character-sheet`, `video.wan-scenes` (run on Kaggle) | `uv run accc tools install kaggle`, your Kaggle sign-in, and `ACCC_KAGGLE_USERNAME` in `.env` |
 
 An engine that is not ready is simply not offered, so its jobs wait in the queue instead of failing.
 
@@ -91,10 +91,14 @@ What happens when things go wrong:
 - **A stale worker comes back.** Its lease token no longer matches, so every call it makes is refused with `409`.
   The worker stops the job and reports nothing: the server has already moved on.
 - **Someone cancels the job.** The next heartbeat answers `cancel_requested: true`, the handler stops at its next
-  check, and the worker reports nothing. The job is already `cancelled`.
+  check, and the worker reports nothing. The job is already `cancelled`. A run that has started on Kaggle goes on
+  there, because the Kaggle CLI cannot stop one; the job page says how to do that on kaggle.com.
 - **The network drops for a moment.** Failed heartbeats are simply tried again at the next interval. Other calls
   are retried 3 times after network errors or server errors (`5xx`), waiting 1, 2 and then 4 seconds. If the outage
   outlasts the lease, the server re-queues the job.
+- **The laptop would fall asleep.** While a job runs, the worker asks Windows to stay awake (`accc_worker/awake.py`;
+  the screen may still turn off). Closing the lid still puts the laptop to sleep, and on battery Windows may do so
+  after a while: the lease then expires, as above.
 - **The handler runs too long.** At `max_runtime_seconds` the worker stops it and reports `timeout`, which is not
   retried.
 - **A completion is sent twice** (for example after a lost answer). The second one gets the same answer, marked
@@ -217,6 +221,18 @@ sway, and bounce while they speak (word timings merged into stretches of speech)
 default) or `vertical`. The planning is in `accc_worker/animate.py` (pure functions); the report adds `aspect` and
 `cast`.
 
+### Moving scenes: clips in the render (Milestone 8)
+
+`editing.vertical-short` v4 adds an optional input `clips` and the parameter `scene_clips`: for each image, the number
+of the clip that plays instead of it (from 1), or 0 for the still image. A clip starts with its scene, transitions
+included. When it is shorter than its scene it is slowed down, at most 1.5 times, and then its last frame is held; when
+it is longer, its end is cut off. Everything else (captions, transitions, grade, sound) works as in v3. The report's
+`scenes` say which `source` each scene shows (`clip` or `picture`) and how a clip was fitted.
+
+Every render, old versions included, now stores its colours with the HD formula (BT.709) and says so in the file. Until
+then FFmpeg used the older SD formula without saying so, and players showed slightly wrong colours; the export checks
+include the colour tags since (ADR-037).
+
 ## Kaggle (Milestone 3)
 
 Image jobs run on Kaggle's free GPUs while the worker on the Acer holds the lease (ADR-021):
@@ -231,11 +247,52 @@ Image jobs run on Kaggle's free GPUs while the worker on the Acer holds the leas
 5. The images, with their seeds, go back through the normal upload and checks; the job's metrics record the GPU,
    peak GPU memory and seconds per image.
 
+**An interrupted job goes back to its own run.** A run goes on at Kaggle when the laptop sleeps, the worker is closed or
+the network drops. The worker therefore writes down which run it started for which job
+(`data/worker/kaggle-<notebook>.json`: job, attempt, version and time, nothing secret). When the job gets its next
+attempt, it waits for that run, or downloads what it made, instead of pushing a second one. It starts a new run only
+when the first one failed or was cancelled on Kaggle, or after it has gone back to it three times. A status check or a
+download that fails is tried again every 20 seconds; after 45 failures in a row (15 minutes or more) the attempt ends
+with `kaggle_cli_failed`, and the next attempt picks the run up.
+
+**The job page tells the rest.** After a failed run, the job's log shows the last 20 lines it printed on Kaggle, so you
+rarely need to look at the notebook there. After every run the worker asks Kaggle how much of the week's free GPU time
+is left (`kaggle quota`) and adds it to the log and the job's metrics (`free_gpu_hours_left`, `free_gpu_hours_used`).
+
 On Kaggle the script installs diffusers 0.43.0 with a constraint that keeps Kaggle's own torch, loads SDXL in fp16
 from `safetensors` files only, makes one image per scene, and writes `result.json` (or an error code: `out_of_memory`,
 `no_gpu`, `no_internet`, `install_failed` or `failed`). Failure codes on the worker: `kaggle_not_signed_in`,
 `kaggle_push_refused`, `kaggle_out_of_memory`, `kaggle_no_gpu`, `kaggle_no_internet`, `kaggle_install_failed` (not
 retried), and `kaggle_run_failed`, `kaggle_stale`, `kaggle_cli_failed`, `kaggle_output_missing` (retried).
+
+### Video clips on Kaggle (Milestone 8)
+
+`video.wan-scenes` turns 1 to 8 pictures into clips (`handlers/kaggle_clips.py` on the worker,
+`remote/wan_scenes.py` on Kaggle). It works like the image jobs, with these differences:
+
+- **The pictures travel inside the script.** A Kaggle script cannot bring files along, and it may not be larger than
+  1 MB. The handler crops each picture to the size the model works at and saves it as a JPEG, at the best quality with
+  which all of them fit (`pictures_too_large` if even the lowest is too much).
+- **Two GPUs, one half of the model each.** Wan 2.2 A14B is two 14B networks: one draws the movement, the other the
+  detail. In a 4-bit format each fits one T4, so clips pass from one GPU to the other. With one GPU the halves take
+  turns.
+- **The steps:** install the packages; read the texts (UMT5, on the GPU in half precision, on the processor if that
+  fails); make the movement at 16 frames a second (at most 81 frames, 5 seconds); enlarge every frame to 1080x1920
+  (Real-ESRGAN); add the frames in between for 30 a second (RIFE); save H.264 files with BT.709 colours. Each model
+  file is deleted once it is on the GPU, because the disk is small.
+- **One lost clip does not cost the others.** A clip that does not fit the GPU's memory is shortened by a third and
+  tried again; one that fails is reported and left out. Turning the model's output into frames works in half precision,
+  and goes on in full precision, one tile of the picture at a time, if the memory runs out or a number overflows.
+  `result.json` is written after every clip, and no clip is started when too little time is left, so a run that is cut
+  short still hands over what it made. The job's log and metrics name the pictures without a clip.
+- **A download that breaks off goes on where it stopped** (up to three times, after 20, 60 and 180 seconds).
+- **A failed run is never repeated by itself**, because it may have used an hour of the week's GPU time: every failure
+  of the run is final (`kaggle_no_space` when the model files did not fit the disk), and you decide whether to run it
+  again. An interruption on this side does not start a second run either: the job goes back to the first (see above).
+- Every clip is checked before it is handed in: an MP4 header, H.264, and its real length measured with ffprobe.
+
+The job's metrics tell what a run cost: `minutes_on_kaggle`, `seconds_per_clip`, the seconds of each step, the GPUs and
+the highest GPU memory use. The licences of the two finishing networks are in `remote/THIRD_PARTY.md`.
 
 ## Rules for cloud notebooks (Milestone 3)
 

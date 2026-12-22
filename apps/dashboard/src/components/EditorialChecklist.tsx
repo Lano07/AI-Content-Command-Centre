@@ -110,7 +110,7 @@ export function EditorialChecklist({
         <p className="hint">
           YouTube asks you to disclose content that looks realistic but was meaningfully made or changed by AI, such
           as a realistic scene that never happened. Animation, clearly unrealistic pictures and AI help with the
-          script do not need it. Realistic SDXL scenes usually do; watercolour or cartoon styles usually do not.
+          script do not need it. Realistic AI pictures and clips usually do; watercolour or cartoon styles usually do not.
         </p>
         <label className="check-row">
           <input type="radio" name={name} checked={(shown.synthetic ?? current.synthetic_media) === true}

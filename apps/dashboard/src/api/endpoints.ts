@@ -76,6 +76,7 @@ export const api = {
         job_id?: string;
         status?: T.AssetStatus;
         kind?: T.AssetKind;
+        role?: string;
         limit?: number;
       } = {},
       o: Signal = {},
@@ -98,8 +99,10 @@ export const api = {
       request<T.ProductionOut>("POST", `/productions/${productionId}/render`, body),
     takes: (productionId: string, o: Signal = {}) =>
       request<T.SceneTakesOut[]>("GET", `/productions/${productionId}/takes`, undefined, o),
-    chooseTakes: (productionId: string, choices: Record<string, string>) =>
-      request<T.SceneTakesOut[]>("PUT", `/productions/${productionId}/takes`, { choices }),
+    chooseTakes: (productionId: string, body: T.TakeChoices) =>
+      request<T.SceneTakesOut[]>("PUT", `/productions/${productionId}/takes`, body),
+    animate: (productionId: string, body: T.AnimateRequest) =>
+      request<T.ProductionOut>("POST", `/productions/${productionId}/animate`, body),
   },
 
   editorial: {

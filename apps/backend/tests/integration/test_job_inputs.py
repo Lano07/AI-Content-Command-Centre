@@ -79,7 +79,7 @@ def test_inputs_are_checked(flow, scene) -> None:  # type: ignore[no-untyped-def
         create([image, narration, {"role": "sfx", "asset_id": scene.image["id"]}])
     )
     assert any(
-        p.startswith("sfx:") and "allowed: images, narration, captions, timings, music" in p
+        p.startswith("sfx:") and "allowed: images, clips, narration, captions, timings, music" in p
         for p in unknown
     )
     assert any("images: needs 1-30 file(s), got 0" in p for p in problems_of(create([narration])))

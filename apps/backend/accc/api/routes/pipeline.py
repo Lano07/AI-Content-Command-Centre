@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request
 
 from accc.api.deps import OPERATOR_ONLY, STAFF, actor_of, get_runtime
 from accc.schemas.pipeline import (
+    AnimateRequest,
     EditorialOut,
     EditorialUpdate,
     ProduceRequest,
@@ -22,7 +23,15 @@ from accc.schemas.pipeline import (
     TakeChoices,
 )
 from accc.security import Principal
-from accc.services import editorial, productions, scripts, sources, storyboards
+from accc.services import (
+    editorial,
+    moving_scenes,
+    productions,
+    scripts,
+    sources,
+    storyboards,
+    takes,
+)
 from accc.services.projects import get_project
 
 router = APIRouter(tags=["pipeline"])
@@ -148,6 +157,24 @@ def get_production(
         )
 
 
+@router.post("/productions/{production_id}/animate", response_model=ProductionOut)
+def animate(
+    production_id: str,
+    body: AnimateRequest,
+    request: Request,
+    principal: Principal = Depends(STAFF),
+) -> ProductionOut:
+    """Create the job(s) that turn the chosen pictures into video clips (each waits for
+    approval)."""
+    runtime = get_runtime(request)
+    with runtime.db.write() as session:
+        production = moving_scenes.animate(
+            session, runtime, actor_of(principal), production_id, body
+        )
+        session.flush()
+        return productions.production_out(session, production)
+
+
 @router.post("/productions/{production_id}/render", response_model=ProductionOut)
 def render(
     production_id: str,
@@ -195,9 +222,9 @@ def add_report(
 def list_takes(
     production_id: str, request: Request, _: Principal = Depends(STAFF)
 ) -> list[SceneTakesOut]:
-    """Every take of every scene, and which one the video will use."""
+    """Every take and clip of every scene, and which one the video will use."""
     with get_runtime(request).db.read() as session:
-        return productions.takes_out(session, productions.get_production(session, production_id))
+        return takes.takes_out(session, productions.get_production(session, production_id))
 
 
 @router.put("/productions/{production_id}/takes", response_model=list[SceneTakesOut])
@@ -207,8 +234,10 @@ def choose_takes(
     request: Request,
     principal: Principal = Depends(STAFF),
 ) -> list[SceneTakesOut]:
-    """Choose the take each scene uses: ``{"choices": {"3": "ast_..."}}``."""
+    """Choose the take each scene uses, and whether its clip plays:
+    ``{"choices": {"3": "ast_..."}, "clips": {"4": null}}`` (null: the still picture)."""
     with get_runtime(request).db.write() as session:
-        production = productions.choose_takes(session, actor_of(principal), production_id, body)
+        production = productions.get_production(session, production_id)
+        takes.choose_takes(session, actor_of(principal), production, body)
         session.flush()
-        return productions.takes_out(session, production)
+        return takes.takes_out(session, production)

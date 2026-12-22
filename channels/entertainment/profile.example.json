@@ -9,6 +9,7 @@
   "negative_prompt": "blurry, low quality, lowres, text, watermark, logo, deformed, extra limbs",
   "takes": 2,
   "sharpen": true,
+  "moving_scenes": true,
   "motion": "ken_burns",
   "caption_style": "pop",
   "caption_highlight": "#FFE500",

@@ -17,6 +17,7 @@ import {
   Section,
 } from "../components/ui";
 import { asArray, asRecord, asText, formatBytes, formatDateTime, sentence, timeAgo } from "../lib/format";
+import { measurements } from "../lib/jobs";
 import { Link } from "../lib/router";
 import { jobPath, projectPath } from "../lib/routes";
 import { useResource } from "../lib/useResource";
@@ -37,6 +38,7 @@ function previewAssets(value: unknown): PreviewAsset[] {
       media_type: asText(record.media_type),
       size_bytes: Number(record.size_bytes ?? 0),
       role: asText(record.role),
+      caption: asText(record.caption),
     };
   });
 }
@@ -84,6 +86,7 @@ function scenesOf(value: unknown): SceneView[] {
       notes: asText(record.notes),
       words: Number(record.words ?? 0),
       motion: asText(record.motion) || "auto",
+      action: asText(record.action),
       speakerName: asText(record.speaker_name),
       cast: asArray(record.cast).map((member) => {
         const m = asRecord(member);
@@ -93,9 +96,10 @@ function scenesOf(value: unknown): SceneView[] {
   });
 }
 
-/** The finished video among a job's results, if any: it needs the editorial checklist. */
+/** The finished video among a job's results, if any: it needs the editorial checklist.
+ * Scene clips (role "clips") are ingredients of a video, so they need none. */
 export function videoOf(assets: PreviewAsset[]): PreviewAsset | undefined {
-  return assets.find((asset) => asset.media_type.startsWith("video/"));
+  return assets.find((asset) => asset.role === "video" && asset.media_type.startsWith("video/"));
 }
 
 /** Input files listed on a generation request ({role, asset_id, filename, ...}). */
@@ -165,7 +169,7 @@ function ApprovalDetails({
       );
     }
     case "accept_result": {
-      const metrics = Object.entries(asRecord(details.metrics));
+      const measured = measurements(asRecord(details.metrics));
       const assets = previewAssets(details.assets);
       const video = videoOf(assets);
       return (
@@ -178,10 +182,16 @@ function ApprovalDetails({
           {video ? (
             <EditorialChecklist assetId={video.id} editable={approval.status === "pending"} onState={onChecklist} />
           ) : null}
-          {metrics.length > 0 ? (
+          {assets.some((asset) => asset.role === "clips") && approval.status === "pending" ? (
+            <Notice>
+              Watch for faces that change, extra limbs and flicker. If most clips are good, approve: on the project
+              page you can still keep a scene's picture, or make its clip again. Rejecting drops all of these clips.
+            </Notice>
+          ) : null}
+          {measured.length > 0 ? (
             <>
-              <h3>Metrics</h3>
-              <KeyValues items={metrics.map(([key, value]): [string, ReactNode] => [key, asText(value)])} />
+              <h3>Measurements</h3>
+              <KeyValues items={measured} />
             </>
           ) : null}
         </>

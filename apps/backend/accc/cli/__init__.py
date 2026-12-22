@@ -10,6 +10,9 @@ uv run accc jobs ...    agent commands (Claude Code uses these)
 
 from __future__ import annotations
 
+import io
+import sys
+
 import typer
 
 from accc import __version__
@@ -57,4 +60,9 @@ def version() -> None:
 
 
 def main() -> None:
+    # On Windows, whatever reads this output may not know every character (an emoji in a title,
+    # the blocks of a progress bar): show "?" for those instead of stopping halfway.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
     app()

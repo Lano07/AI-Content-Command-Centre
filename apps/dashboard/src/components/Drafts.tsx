@@ -20,6 +20,8 @@ export interface SceneView {
   notes: string;
   words: number;
   motion?: string;
+  /** What moves when the scene becomes a video clip. */
+  action?: string;
   /** Episodes (Milestone 5): who speaks the scene, and who is on screen. */
   speakerName?: string | null;
   cast?: { character: string; pose: string; position: string }[];
@@ -151,6 +153,7 @@ export function StoryboardView({
                   {scene.motion && scene.motion !== "auto" ? (
                     <span className="muted"> · camera: {scene.motion.replace("_", " ")}</span>
                   ) : null}
+                  {scene.action ? <div className="action-line">Moves: {scene.action}</div> : null}
                   {scene.cast && scene.cast.length > 0 ? (
                     <div className="cast-line">
                       On screen:{" "}

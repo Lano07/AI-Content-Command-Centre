@@ -1,11 +1,13 @@
 """Productions: from an approved storyboard to narration, scene images and a video (ADR-025).
 
 ``produce`` creates the narration job and the image job(s) for an approved storyboard.
-``render`` creates the video job once their results are approved, with the images in scene
-order and the timing that starts each image on its first word. Every job still waits for
-the operator's approval and passes the spend and licence policy, like any other job; a
-production only saves typing and mistakes. The agent runs these steps through the CLI;
-the operator can run them from the dashboard too.
+Between the two, ``services.moving_scenes`` can turn the pictures into clips (ADR-037), and
+``services.takes`` knows which picture or clip each scene uses. ``render`` creates the
+video job once the results are approved, with the scenes in order and the timing that starts
+each one on its first word. Every job still waits for the operator's approval and passes
+the spend and licence policy, like any other job; a production only saves typing and
+mistakes. The agent runs these steps through the CLI; the operator can run them from the
+dashboard too.
 """
 
 from __future__ import annotations
@@ -25,25 +27,20 @@ from accc.domain.enums import (
     JobStatus,
     ProductionStatus,
 )
+from accc.domain.files import FINISHED_VIDEO_ROLE, SCENE_CLIP_ROLE
+from accc.domain.job_states import ACTIVE
 from accc.domain.voices import DEFAULT_VOICE
 from accc.domain.writing import SCENES_PER_IMAGE_JOB, chunks
 from accc.ids import new_id
 from accc.schemas.core import JobCreate, JobInputIn
-from accc.schemas.pipeline import (
-    ProduceRequest,
-    ProductionOut,
-    RenderRequest,
-    SceneTakesOut,
-    TakeChoices,
-    TakeOut,
-)
-from accc.services import audit, characters
+from accc.schemas.pipeline import ProduceRequest, ProductionOut, RenderRequest
+from accc.services import audit, characters, takes
 from accc.services.errors import Conflict, Invalid, NotFound
-from accc.services.jobs import create_job
+from accc.services.jobs import cancel_job, create_job, refusal
 from accc.services.projects import get_project
 from accc.services.runtime import Runtime
 from accc.services.scripts import current_script, profile_number
-from accc.services.storyboards import current_storyboard, get_storyboard
+from accc.services.storyboards import current_storyboard, get_storyboard, scenes_move
 
 NARRATION_WORKFLOW = "voice.kokoro-narration"
 IMAGE_WORKFLOWS = {
@@ -69,15 +66,6 @@ STYLE_KEYS = (
 )
 #: The renderer refuses videos longer than this (YouTube Shorts last at most 3 minutes).
 LONGEST_VIDEO_SECONDS = 180
-UNFINISHED = {
-    JobStatus.DRAFT,
-    JobStatus.AWAITING_APPROVAL,
-    JobStatus.QUEUED,
-    JobStatus.WAITING_FOR_PROVIDER,
-    JobStatus.CLAIMED,
-    JobStatus.RUNNING,
-    JobStatus.UPLOADING_RESULT,
-}
 
 
 def list_productions(session: Session, project_id: str) -> list[Production]:
@@ -100,7 +88,7 @@ def get_production(session: Session, production_id: str) -> Production:
 # -- produce --------------------------------------------------------------------------------
 
 
-def _check_current(session: Session, storyboard: Storyboard) -> Script:
+def check_current(session: Session, storyboard: Storyboard) -> Script:
     """The storyboard must be approved, current, and made from the current script."""
     if storyboard.status != DraftStatus.APPROVED:
         raise Conflict(
@@ -153,6 +141,19 @@ def _image_source(value: ImageSource | None, profile: dict[str, Any]) -> ImageSo
         ) from None
 
 
+def _moving_scenes(
+    value: bool | None, profile: dict[str, Any], source: ImageSource, animated: bool
+) -> bool:
+    """Whether this production's pictures should become clips before the render: the
+    request, else the channel profile, else yes. Never for placeholders (not worth the free
+    GPU time) or for episodes (their characters already move)."""
+    if animated or source != ImageSource.SDXL:
+        return False
+    if value is not None:
+        return value
+    return scenes_move(profile)
+
+
 def produce(
     session: Session, runtime: Runtime, actor: Actor, storyboard_id: str, data: ProduceRequest
 ) -> Production:
@@ -161,7 +162,7 @@ def produce(
     project = get_project(session, storyboard.project_id)
     if project.archived_at is not None:
         raise Invalid(f"project '{project.title}' is archived")
-    script = _check_current(session, storyboard)
+    script = check_current(session, storyboard)
     profile = project.channel.profile or {}
     source = _image_source(data.images, profile)
     music = _music_asset(session, project.id, data.music_asset_id)
@@ -197,7 +198,7 @@ def produce(
     if source == ImageSource.SDXL:
         style = storyboard.style or profile.get("image_style")
         negative = storyboard.negative_prompt or profile.get("negative_prompt")
-        takes = profile.get("takes", 1)
+        per_scene = profile.get("takes", 1)
         sharpen = profile.get("sharpen", True)
         for index, group in enumerate(chunks(scenes, SCENES_PER_IMAGE_JOB)):
             first = index * SCENES_PER_IMAGE_JOB + 1
@@ -209,8 +210,8 @@ def produce(
                 parameters["style"] = style
             if isinstance(negative, str) and negative:
                 parameters["negative_prompt"] = negative
-            if isinstance(takes, int) and not isinstance(takes, bool):
-                parameters["takes"] = takes
+            if isinstance(per_scene, int) and not isinstance(per_scene, bool):
+                parameters["takes"] = per_scene
             if isinstance(sharpen, bool):
                 parameters["sharpen"] = sharpen
             image_jobs.append(
@@ -250,6 +251,7 @@ def produce(
     for older in list_productions(session, project.id):
         if older.status == ProductionStatus.ACTIVE:
             older.status = ProductionStatus.SUPERSEDED
+            _close_requests(session, runtime, actor, older)
     production = Production(
         id=new_id("prd"),
         project_id=project.id,
@@ -263,6 +265,11 @@ def produce(
             # Which storyboard scenes each image job draws, and the take chosen per scene.
             "job_scenes": job_scenes,
             "choices": {},
+            # Whether to bring the scenes to life, the jobs that did, and the clip chosen per
+            # scene (none: the still picture).
+            "moving_scenes": _moving_scenes(data.moving_scenes, profile, source, animated),
+            "clip_jobs": [],
+            "clip_choices": {},
             # Milestone 5: dialogue, characters on screen, and their pictures in this project.
             "dialogue": dialogue,
             "animated": animated,
@@ -288,6 +295,22 @@ def produce(
         },
     )
     return production
+
+
+def _close_requests(
+    session: Session, runtime: Runtime, actor: Actor, production: Production
+) -> None:
+    """A replaced production's jobs that still wait for approval have no purpose any more."""
+    job_ids = [
+        production.narration_job_id,
+        *production.image_job_ids,
+        *(job_id for job_id, _ in takes.clip_jobs(production)),
+        production.render_job_id,
+    ]
+    for job_id in job_ids:
+        job = session.get(Job, job_id) if job_id else None
+        if job is not None and job.status == JobStatus.AWAITING_APPROVAL:
+            cancel_job(session, runtime, actor, job.id, "replaced by a newer production")
 
 
 def _dialogue_lines(
@@ -366,7 +389,7 @@ def _scene_cast(
 # -- render ----------------------------------------------------------------------------------
 
 
-def _approved_outputs(session: Session, job: Job | None, what: str) -> list[Asset]:
+def approved_outputs(session: Session, job: Job | None, what: str) -> list[Asset]:
     if job is None:
         raise Conflict(f"the {what} job is missing", code="not_ready")
     if job.status != JobStatus.COMPLETED:
@@ -382,40 +405,69 @@ def _approved_outputs(session: Session, job: Job | None, what: str) -> list[Asse
     return approved
 
 
+def refuse_if_rendered(session: Session, production: Production, before: str) -> None:
+    """Nothing changes under a render, or behind a video that was not rejected."""
+    previous = session.get(Job, production.render_job_id) if production.render_job_id else None
+    if previous is None:
+        return
+    if previous.status in ACTIVE:
+        raise Conflict("a render of this production is already on its way", code="busy")
+    statuses = {v.status for v in _outputs_of(session, previous.id, FINISHED_VIDEO_ROLE)}
+    if AssetStatus.APPROVED in statuses:
+        raise Conflict(
+            "this production's video is approved and stays as it is; for another version, "
+            "produce the storyboard again (or a new storyboard)",
+            code="finished",
+        )
+    if statuses - {AssetStatus.REJECTED}:
+        raise Conflict(
+            f"this production's video waits for your review; reject it before {before}",
+            code="busy",
+        )
+
+
+def _scene_clips(
+    session: Session, production: Production, images: list[Asset]
+) -> tuple[list[Asset], list[int]]:
+    """The clips the video plays, and the render's ``scene_clips``: which clip each scene
+    uses (1 = the first), or 0 for its picture."""
+    if takes.scenes_in_progress(session, production):
+        raise Conflict("clips are still being made, or wait for your review", code="not_ready")
+    made = takes.scene_clips(session, production)
+    clips: list[Asset] = []
+    numbers: list[int] = []
+    for scene, picture in enumerate(images, start=1):
+        clip = takes.chosen_clip(session, production, scene, picture, made.get(scene, []))
+        if clip is not None:
+            clips.append(clip)
+        numbers.append(len(clips) if clip is not None else 0)
+    return clips, numbers
+
+
 def render(
     session: Session, runtime: Runtime, actor: Actor, production_id: str, data: RenderRequest
 ) -> Production:
-    """Create the video job from the production's approved narration and images."""
+    """Create the video job from the production's approved narration, images and clips."""
     production = get_production(session, production_id)
     if production.status != ProductionStatus.ACTIVE:
         raise Conflict("this production was replaced by a newer one", code="superseded")
     project = get_project(session, production.project_id)
     storyboard = get_storyboard(session, production.storyboard_id)
-    _check_current(session, storyboard)
-    if production.render_job_id:
-        previous = session.get(Job, production.render_job_id)
-        if previous is not None and previous.status in UNFINISHED:
-            raise Conflict("a render of this production is already on its way", code="busy")
-        if previous is not None and previous.status == JobStatus.COMPLETED:
-            videos = _outputs_of(session, previous.id, "video")
-            if any(v.status != AssetStatus.REJECTED for v in videos):
-                raise Conflict(
-                    "this production already has a video; reject it before rendering again",
-                    code="busy",
-                )
+    check_current(session, storyboard)
+    refuse_if_rendered(session, production, "rendering again")
 
-    narration_files = _approved_outputs(
+    narration_files = approved_outputs(
         session, session.get(Job, production.narration_job_id), "narration"
     )
     by_role = {asset.role: asset for asset in narration_files}
     if "narration" not in by_role or "timings" not in by_role:
         raise Conflict("the narration job did not produce narration and timings", code="not_ready")
     for job_id in production.image_job_ids:
-        _approved_outputs(session, session.get(Job, job_id), "image")
-    by_scene = scene_takes(session, production, storyboard)
+        approved_outputs(session, session.get(Job, job_id), "image")
+    by_scene = takes.scene_takes(session, production, storyboard)
     images: list[Asset] = []
     for scene, assets in by_scene.items():
-        picked = chosen_take(production, scene, assets)
+        picked = takes.chosen_take(production, scene, assets)
         if picked is None:
             raise Conflict(f"scene {scene} has no approved image", code="not_ready")
         images.append(picked)
@@ -427,6 +479,8 @@ def render(
     if animated:
         scene_cast, pictures = _scene_cast(production, storyboard)
         inputs += [JobInputIn(role="characters", asset_id=asset_id) for asset_id in pictures]
+    clips, scene_clips = ([], []) if animated else _scene_clips(session, production, images)
+    inputs += [JobInputIn(role=SCENE_CLIP_ROLE, asset_id=clip.id) for clip in clips]
     inputs += [
         JobInputIn(role=role, asset_id=by_role[role].id) for role in ("narration", "timings")
     ]
@@ -447,6 +501,8 @@ def render(
     if animated:
         parameters["scene_cast"] = scene_cast
         parameters["aspect"] = production.settings.get("aspect", "landscape")
+    if clips:
+        parameters["scene_clips"] = scene_clips
     motion = data.motion or profile.get("motion")
     if motion in ("ken_burns", "still"):
         parameters["motion"] = motion
@@ -486,101 +542,6 @@ def render(
     return production
 
 
-def _job_scenes(production: Production, storyboard: Storyboard) -> list[list[int]]:
-    stored = production.settings.get("job_scenes")
-    if stored:
-        return [list(map(int, numbers)) for numbers in stored]
-    numbers = list(range(1, len(storyboard.scenes) + 1))
-    if production.image_source == ImageSource.PLACEHOLDER:
-        return [[n] for n in numbers]
-    return chunks(numbers, SCENES_PER_IMAGE_JOB)
-
-
-def scene_takes(
-    session: Session, production: Production, storyboard: Storyboard
-) -> dict[int, list[Asset]]:
-    """Every image the production made, by storyboard scene number, first take first."""
-    by_scene: dict[int, list[Asset]] = {n: [] for n in range(1, len(storyboard.scenes) + 1)}
-    for job_id, numbers in zip(
-        production.image_job_ids, _job_scenes(production, storyboard), strict=False
-    ):
-        query = select(Asset).where(Asset.job_id == job_id, Asset.kind == "image")
-        for asset in session.scalars(query):
-            local = int((asset.meta or {}).get("scene", 1))
-            if 1 <= local <= len(numbers):
-                by_scene[numbers[local - 1]].append(asset)
-    for assets in by_scene.values():
-        assets.sort(key=lambda a: (int((a.meta or {}).get("take", 1)), a.filename))
-    return by_scene
-
-
-def chosen_take(production: Production, scene: int, assets: list[Asset]) -> Asset | None:
-    """The take the video uses: the chosen one if approved, else the first approved take."""
-    approved = [asset for asset in assets if asset.status == AssetStatus.APPROVED]
-    choice = (production.settings.get("choices") or {}).get(str(scene))
-    for asset in approved:
-        if asset.id == choice:
-            return asset
-    return approved[0] if approved else None
-
-
-def takes_out(session: Session, production: Production) -> list[SceneTakesOut]:
-    storyboard = get_storyboard(session, production.storyboard_id)
-    result = []
-    for scene, assets in scene_takes(session, production, storyboard).items():
-        picked = chosen_take(production, scene, assets)
-        result.append(
-            SceneTakesOut(
-                scene=scene,
-                visual=str(storyboard.scenes[scene - 1].get("visual", "")),
-                chosen=picked.id if picked else None,
-                takes=[
-                    TakeOut(
-                        asset_id=asset.id,
-                        take=int((asset.meta or {}).get("take", 1)),
-                        seed=(asset.meta or {}).get("seed"),
-                        status=asset.status,
-                        content_url=f"/api/assets/{asset.id}/content",
-                    )
-                    for asset in assets
-                ],
-            )
-        )
-    return result
-
-
-def choose_takes(
-    session: Session, actor: Actor, production_id: str, data: TakeChoices
-) -> Production:
-    """Choose which approved take each scene uses (the others stay, unused)."""
-    production = get_production(session, production_id)
-    if production.status != ProductionStatus.ACTIVE:
-        raise Conflict("this production was replaced by a newer one", code="superseded")
-    storyboard = get_storyboard(session, production.storyboard_id)
-    by_scene = scene_takes(session, production, storyboard)
-    choices = dict(production.settings.get("choices") or {})
-    for key, asset_id in data.choices.items():
-        scene = int(key) if key.isdigit() else 0
-        if scene not in by_scene:
-            raise Invalid(f"there is no scene {key!r} in this storyboard", code="invalid_choice")
-        match = [a for a in by_scene[scene] if a.id == asset_id]
-        if not match or match[0].status != AssetStatus.APPROVED:
-            raise Invalid(
-                f"{asset_id} is not an approved take of scene {scene}", code="invalid_choice"
-            )
-        choices[str(scene)] = asset_id
-    production.settings = {**production.settings, "choices": choices}
-    audit.record(
-        session,
-        actor,
-        "production.takes",
-        "project",
-        production.project_id,
-        {"production_id": production.id, "choices": data.choices},
-    )
-    return production
-
-
 def _outputs_of(session: Session, job_id: str, role: str) -> list[Asset]:
     return list(session.scalars(select(Asset).where(Asset.job_id == job_id, Asset.role == role)))
 
@@ -599,7 +560,7 @@ def stage_of(session: Session, production: Production) -> tuple[str, str]:
         return "superseded", "replaced by a newer production"
     if production.render_job_id:
         job = session.get(Job, production.render_job_id)
-        if job is not None:
+        if job is not None and not takes.clips_newer_than(session, production, job):
             return _render_stage(session, job)
     jobs = [
         job
@@ -608,7 +569,11 @@ def stage_of(session: Session, production: Production) -> tuple[str, str]:
     ]
     blocked = [job for job in jobs if job.status == JobStatus.BLOCKED_BY_POLICY]
     if blocked:
-        return "blocked", f"{len(blocked)} job(s) blocked by the spend or licence policy"
+        return (
+            "blocked",
+            f"{len(blocked)} job(s) refused: {refusal(blocked)}. "
+            "Put that right, then produce again",
+        )
     stopped = [job for job in jobs if job.status in (JobStatus.FAILED, JobStatus.CANCELLED)]
     if stopped:
         return "failed", f"{len(stopped)} job(s) failed or were cancelled: produce again"
@@ -622,17 +587,47 @@ def stage_of(session: Session, production: Production) -> tuple[str, str]:
         return "results_review", "review the narration and the images"
     if any(f.status == AssetStatus.REJECTED for f in files):
         return "results_rejected", "some results were rejected: produce again"
-    return "ready_to_render", "narration and images are approved: render the video"
+    clips = takes.clip_stage(session, production)
+    if clips is not None:
+        return clips
+    return "ready_to_render", _ready_message(session, production)
+
+
+def _ready_message(session: Session, production: Production) -> str:
+    if not takes.clip_jobs(production):
+        return "narration and images are approved: render the video"
+    storyboard = get_storyboard(session, production.storyboard_id)
+    clips = takes.scene_clips(session, production)
+    moving = sum(
+        takes.chosen_clip(
+            session,
+            production,
+            scene,
+            takes.chosen_take(production, scene, pictures),
+            clips.get(scene, []),
+        )
+        is not None
+        for scene, pictures in takes.scene_takes(session, production, storyboard).items()
+    )
+    total = len(storyboard.scenes)
+    if moving == total:
+        return "every scene moves: render the video"
+    return (
+        f"{moving} of {total} scenes move, the others show their pictures: bring more to life, "
+        "or render the video"
+    )
 
 
 def _render_stage(session: Session, job: Job) -> tuple[str, str]:
     if job.status == JobStatus.AWAITING_APPROVAL:
         return "render_approval", "the render waits for your approval"
-    if job.status in UNFINISHED:
+    if job.status in ACTIVE:
         return "rendering", job.progress_message or "the video is being rendered"
+    if job.status == JobStatus.BLOCKED_BY_POLICY:
+        return "render_failed", f"the render was refused: {refusal([job])}"
     if job.status != JobStatus.COMPLETED:
         return "render_failed", f"the render {job.status}: {job.error_message or job.cancel_reason}"
-    videos = _outputs_of(session, job.id, "video")
+    videos = _outputs_of(session, job.id, FINISHED_VIDEO_ROLE)
     if any(v.status == AssetStatus.APPROVED for v in videos):
         return "done", "the video is approved"
     if any(v.status == AssetStatus.PENDING_REVIEW for v in videos):
@@ -651,6 +646,7 @@ def production_out(session: Session, production: Production) -> ProductionOut:
         settings=production.settings,
         narration_job_id=production.narration_job_id,
         image_job_ids=list(production.image_job_ids),
+        clip_job_ids=[job_id for job_id, _ in takes.clip_jobs(production)],
         render_job_id=production.render_job_id,
         created_by=production.created_by,
         created_at=production.created_at,

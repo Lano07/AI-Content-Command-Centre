@@ -176,6 +176,29 @@ def test_evaluate_job_combines_spend_and_licence() -> None:
     assert [w.code for w in allowed.warnings] == ["model_conditional"]
 
 
+def test_helper_models_follow_the_same_licence_rules() -> None:
+    """A model that only enlarges the frames still leaves its mark on the video."""
+
+    def decide(*helpers: ModelFacts, channel: ChannelFacts = MONETISED) -> PolicyDecision:
+        return evaluate_job(
+            provider(),
+            model("allowed"),
+            channel,
+            today=TODAY,
+            max_age_days=MAX_AGE,
+            helper_models=helpers,
+        )
+
+    assert decide(model("allowed"), model("allowed")).allowed
+    assert codes(decide(model("allowed"), model("non_commercial"))) == [
+        "model_non_commercial_on_monetised"
+    ]
+    assert codes(decide(model("allowed", None))) == ["model_licence_unverified"]
+    assert codes(decide(model("unknown"), channel=PLAIN)) == ["model_licence_unknown"]
+    plain = decide(model("conditional"), channel=PLAIN)
+    assert plain.allowed and [w.code for w in plain.warnings] == ["model_conditional"]
+
+
 def test_library_licences() -> None:
     from datetime import date
 

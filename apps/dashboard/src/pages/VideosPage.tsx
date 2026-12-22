@@ -24,7 +24,9 @@ export function VideosPage() {
   const [selected, setSelected] = useState(0);
   const filter = FILTERS[selected] ?? FILTERS[0]!;
   const videos = useResource(
-    (signal) => api.assets.list({ kind: "video", status: filter.status, limit: 100 }, { signal }),
+    // role "video": finished videos only, not the short clips a Short is made from.
+    (signal) =>
+      api.assets.list({ kind: "video", role: "video", status: filter.status, limit: 100 }, { signal }),
     [selected],
     5000,
   );

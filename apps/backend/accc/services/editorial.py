@@ -22,7 +22,7 @@ from accc.domain.enums import AssetStatus, Audience, DraftStatus
 from accc.ids import new_id
 from accc.schemas.pipeline import ChecklistItemOut, EditorialOut, EditorialUpdate, QualityReport
 from accc.services import audit
-from accc.services.assets import get_asset
+from accc.services.assets import get_asset, is_finished_video
 from accc.services.errors import Conflict, Forbidden, Invalid
 from accc.services.productions import production_for_job
 
@@ -66,8 +66,8 @@ def manual_items(session: Session, asset: Asset) -> tuple[tuple[str, str], ...]:
 
 def _video(session: Session, asset_id: str) -> Asset:
     asset = get_asset(session, asset_id)
-    if asset.kind != "video":
-        raise Invalid("only a video has an editorial checklist", code="not_a_video")
+    if not is_finished_video(asset):
+        raise Invalid("only a finished video has an editorial checklist", code="not_a_video")
     return asset
 
 

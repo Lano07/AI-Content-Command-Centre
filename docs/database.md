@@ -50,7 +50,7 @@ Both commit when the block ends without an error and roll back otherwise. One se
 | `sources` | a research source (M4) | URL, title, publisher, date read, the passage that supports a fact. |
 | `scripts` | one script version (M4) | Unique per project and version; body, stated facts (`claims`, with source ids), word count, estimated seconds, `checks`, review status and its approval. |
 | `storyboards` | one storyboard version (M4) | The script version it splits, the look (`style`, `negative_prompt`), `scenes` (narration, picture, notes, word count), `checks`, review status. |
-| `productions` | one run from a storyboard to a video (M4) | Its narration, image and render jobs and settings (voice, music file). The stage is worked out on read. |
+| `productions` | one run from a storyboard to a video (M4) | Its narration, image and render jobs and settings (voice, music file, chosen takes; clip jobs and chosen clips for moving scenes, M8). The stage is worked out on read. |
 | `editorial_reviews` | the checklist of one video (M4) | One per video asset: the operator's ticks (who, when), the synthetic-content decision, notes, the quality report. |
 | `library_items` | one creative library track (M4) | File (under `data/media/library/`), licence, commercial use, source, author, credit line, check date, status. |
 | `youtube_accounts` | one channel's YouTube connection (M6) | One per channel: the YouTube channel's id, title and handle, the scopes granted, `connected` or `reconnect_needed`. **No token**: refresh tokens live in the system credential store (ADR-032). |
