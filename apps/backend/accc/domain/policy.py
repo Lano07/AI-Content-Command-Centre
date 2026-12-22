@@ -16,6 +16,7 @@ Licences
 - ``non_commercial`` and ``conditional``: refused on monetised channels, allowed
   with a warning elsewhere.
 - ``allowed``: fine, but monetised channels also need a recorded verification date.
+- A workflow's helper models (say, one that enlarges a clip's frames) follow the same rules.
 - Input files (from earlier jobs) carry the licence of the model that made them, so
   the same rules apply to them: a non-commercial image cannot reach a monetised
   channel by being rendered into a video.
@@ -296,6 +297,7 @@ def evaluate_job(
     *,
     today: date,
     max_age_days: int,
+    helper_models: Sequence[ModelFacts] = (),
     input_models: Sequence[ModelFacts] = (),
     input_library: Sequence[LibraryFacts] = (),
 ) -> PolicyDecision:
@@ -305,6 +307,8 @@ def evaluate_job(
         .merge(check_model_licence(model, channel))
         .merge(check_input_licences(input_models, channel))
     )
+    for helper in helper_models:
+        decision = decision.merge(check_model_licence(helper, channel))
     for item in input_library:
         decision = decision.merge(check_library_licence(item, channel))
     return decision

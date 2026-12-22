@@ -2,14 +2,17 @@
 
 State lives in the folder named by FAKE_KAGGLE_STATE; FAKE_KAGGLE_MODE picks a scenario:
 ok, signed_out, push_error, remote_oom, remote_failed, crash, stale; for pose sheets also
-missing_pose (one figure fewer than asked for).
+missing_pose (one figure fewer than asked for); for clips also one_lost (the second clip
+failed), stopped_early (only the first clip was finished) and bad_clip (not a video).
 """
 
 import base64
 import json
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -70,7 +73,7 @@ def main(args: list[str]) -> int:
         save(state)
         if state["polls"] < 3:
             word = "QUEUED" if state["polls"] == 1 else "RUNNING"
-        elif MODE in ("remote_oom", "remote_failed", "crash"):
+        elif MODE in ("remote_oom", "remote_failed", "crash", "stopped_early"):
             word = "ERROR"
         else:
             word = "COMPLETE"
@@ -100,6 +103,8 @@ def main(args: list[str]) -> int:
             }
         elif "poses" in job:  # a character pose sheet (Milestone 5)
             result = _pose_sheets(job, destination)
+        elif "clips" in job:  # moving scenes (Milestone 8)
+            result = _clips(job, destination)
         else:
             files, images = [], []
             takes = int(job.get("takes", 1))
@@ -180,6 +185,69 @@ def _pose_sheets(job: dict, destination: Path) -> dict:
         "gpu": "Tesla T4",
         "seconds": {"install": 30.0, "load_model": 60.0, "per_image": 40.0},
     }
+
+
+def _clips(job: dict, destination: Path) -> dict:
+    """Small test clips of the lengths asked for (needs FFmpeg, like the handler itself)."""
+    clips, failed = [], []
+    for item in job["clips"]:
+        scene = item["scene"]
+        if MODE == "stopped_early" and scene > 1:
+            break
+        if MODE == "one_lost" and scene == 2:
+            failed.append({"scene": scene, "reason": "OutOfMemoryError: CUDA out of memory"})
+            continue
+        path = destination / f"scene_{scene:02d}.mp4"
+        frames = round(item["seconds"] * job["fps"])
+        picture = f"testsrc2=s=108x192:r={job['fps']}"
+        command = [
+            shutil.which("ffmpeg"), "-y", "-loglevel", "error", "-f", "lavfi", "-i", picture,
+            "-frames:v", str(frames), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(path),
+        ]  # fmt: skip
+        subprocess.run(command, check=True)
+        if MODE == "bad_clip":
+            path.write_bytes(b"not a video")
+        clips.append(
+            {
+                "file": path.name,
+                "scene": scene,
+                "seed": job["seed"] + scene - 1,
+                "seconds": round(frames / job["fps"], 3),
+                "width": job["out_width"],
+                "height": job["out_height"],
+                "fps": job["fps"],
+                "frames_made": 49,
+                "slowed_by": 1.0,
+                "timing": {
+                    "high": 61.0,
+                    "low": 62.0,
+                    "decode": 9.0,
+                    "enlarge": 30.0,
+                    "smooth": 8.0,
+                },
+            }
+        )
+    result = {
+        **_ids(job),
+        "ok": True,
+        "complete": MODE != "stopped_early",
+        "clips": clips,
+        "failed": failed,
+        "seed": job["seed"],
+        "gpu": "2x Tesla T4",
+        "peak_gpu_memory_gb": 13.9,
+        "seconds": {
+            "install": 60.0,
+            "prepare": 240.0,
+            "movement": 900.0,
+            "finish": 300.0,
+            "per_clip": 750.0,
+        },
+    }
+    if MODE == "stopped_early":
+        result["error"] = {"code": "failed", "message": "RuntimeError: the GPU went away"}
+    return result
 
 
 def _ids(job: dict) -> dict:

@@ -23,7 +23,7 @@ from accc.registry import RegistryError
 from accc.registry.providers import ModelSpec, ProviderConfig, ProviderSpec
 from accc.registry.workflows import LoadedWorkflow
 from accc.services import audit
-from accc.services.policy import enable_check
+from accc.services.policy import enable_check, helper_model_ids
 from accc.services.providers_ops import requeue_waiting_jobs
 from accc.services.runtime import Runtime
 
@@ -91,8 +91,9 @@ def check_workflow_references(config: ProviderConfig, workflows: list[LoadedWork
     errors = []
     for loaded in workflows:
         spec = loaded.spec
-        if spec.model and config.model(spec.model) is None:
-            errors.append(f"{loaded.source_path}: model '{spec.model}' is not in providers.toml")
+        for model_id in [spec.model, *helper_model_ids(spec.engine_config)]:
+            if model_id and config.model(model_id) is None:
+                errors.append(f"{loaded.source_path}: model '{model_id}' is not in providers.toml")
         for provider_id in spec.providers:
             provider = config.provider(provider_id)
             if provider is None:

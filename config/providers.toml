@@ -53,11 +53,11 @@ execution = "remote"
 transport = "kaggle_api"
 cost_class = "free"
 integration_status = "available"
-capabilities = ["image"]
+capabilities = ["image", "video"]
 source = "https://www.kaggle.com/docs/notebooks"
-verified_on = 2026-12-04
-quota_notes = "About 30 GPU hours per week (the number varies; see account settings), 12-hour sessions, T4 or P100. Phone verification is needed for GPU and internet access."
-notes = "Milestone 3: image jobs run as private, headless notebook versions pushed by the official Kaggle CLI (tools/kaggle); results are downloaded, so nothing connects to your PC. Needs your Kaggle sign-in and ACCC_KAGGLE_USERNAME."
+verified_on = 2026-12-22
+quota_notes = "About 30 GPU hours per week (the number varies; see account settings), 12-hour sessions, two T4 GPUs per session (counted once). Phone verification is needed for GPU and internet access."
+notes = "Image and video jobs run as private, headless notebook versions pushed by the official Kaggle CLI (tools/kaggle); results are downloaded, so nothing connects to your PC. Needs your Kaggle sign-in and ACCC_KAGGLE_USERNAME."
 
 [[providers]]
 id = "colab-free"
@@ -187,21 +187,57 @@ verified_on = 2026-12-04
 notes = "Listed so the policy refuses it on monetised channels. Prefer the 4B variant."
 
 [[models]]
+id = "wan2.2-i2v-a14b-lightx2v"
+name = "Wan 2.2 I2V-A14B, 4-step version by LightX2V"
+capability = "video"
+code_licence = "Apache-2.0 (diffusers 0.43)"
+weights_licence = "Apache-2.0 (Wan 2.2, LightX2V's 4-step version of it, and the compressed copy we download)"
+commercial_use = "allowed"
+licence_url = "https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B"
+source_url = "https://huggingface.co/lightx2v/Wan2.2-Distill-Models"
+verified_on = 2026-12-22
+notes = "Turns a picture into a clip of up to 5 seconds (ADR-037). Two halves of 14 billion parameters each, one per T4, from Abiray/Wan2.2-LightX2V-260412-4STEP-GGUF (Q4_K_M, 9.7 GB each); text encoder and VAE from Wan-AI/Wan2.2-I2V-A14B-Diffusers. Public and ungated; about 31 GB downloaded per run."
+
+[[models]]
+id = "real-esrgan-x4plus"
+name = "Real-ESRGAN x4plus (enlarges video frames)"
+capability = "video"
+code_licence = "BSD-3-Clause (our compact version keeps the notice)"
+weights_licence = "BSD-3-Clause"
+commercial_use = "allowed"
+licence_url = "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE"
+source_url = "https://huggingface.co/Comfy-Org/Real-ESRGAN"
+verified_on = 2026-12-22
+notes = "Helper of video.wan-scenes: brings each frame from 480x832 to the video's 1080x1920."
+
+[[models]]
+id = "rife-4.26"
+name = "RIFE 4.26 (smooths video to 30 frames a second)"
+capability = "video"
+code_licence = "MIT (Practical-RIFE and vs-rife; our compact version keeps the notices)"
+weights_licence = "MIT (\"the content of these links is under the same MIT license as this project\")"
+commercial_use = "allowed"
+licence_url = "https://github.com/hzwer/Practical-RIFE"
+source_url = "https://huggingface.co/Comfy-Org/Frame-Interpolation"
+verified_on = 2026-12-22
+notes = "Helper of video.wan-scenes: makes the frames between the model's 16 a second."
+
+[[models]]
 id = "wan2.2-ti2v-5b"
 name = "Wan 2.2 TI2V-5B"
 capability = "video"
 weights_licence = "Apache-2.0 (per model card)"
 commercial_use = "allowed"
 licence_url = "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B"
-verified_on = 2026-12-04
-notes = "Later experiment; needs offloading on 16 GB GPUs. Re-check the licence file before use."
+verified_on = 2026-12-22
+notes = "Not used: the 14B model above moves better and its 4-step version is as fast. Beware of its 4-step 'Turbo' version (quanhaol/Wan2.2-TI2V-5B-Turbo): the authors' licence is CC BY-NC-SA 4.0, although copies on Hugging Face are labelled Apache-2.0."
 
 [[models]]
 id = "ltx-2.5"
 name = "LTX-2.5"
 capability = "video"
-weights_licence = "LTX-2 Community License"
+weights_licence = "LTX-2.x Community License"
 commercial_use = "conditional"
 licence_url = "https://ltx.io/model/license"
-verified_on = 2026-12-04
+verified_on = 2026-12-22
 notes = "Free commercial use only for entities under $10M annual revenue; not an open-source licence. Weights are gated."

@@ -4,7 +4,7 @@ Two jobs: scene images (``remote/sdxl_scenes.py``) and character pose sheets
 (``remote/character_sheet.py``, Milestone 5). The heavy work happens on Kaggle, in a
 private notebook run. This handler, on your computer, prepares that run, waits for it
 while the job's lease stays alive, and returns the images it made. See
-``accc_worker.kaggle``.
+``accc_worker.kaggle``. Video clips are made the same way: ``handlers.kaggle_clips``.
 """
 
 from __future__ import annotations
@@ -14,11 +14,12 @@ import json
 import os
 import random
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from accc_worker.context import JobContext
-from accc_worker.errors import FatalJobError, RetryableJobError
+from accc_worker.errors import FatalJobError, JobError, RetryableJobError
 from accc_worker.kaggle import Kaggle, kernel_metadata, render_script
 from accc_worker.protocol import SAFE_FILENAME, ProducedFile
 
@@ -43,8 +44,9 @@ PHONE_HINT = (
 FATAL_HINTS = {
     "no_gpu": PHONE_HINT,
     "no_internet": PHONE_HINT,
-    "out_of_memory": "Try fewer scenes in one job or a smaller image size",
+    "out_of_memory": "Try fewer scenes in one job or a smaller size",
     "install_failed": "Installing diffusers failed on Kaggle; the notebook's log there shows why",
+    "no_space": "The model files did not fit on the Kaggle machine's disk",
 }
 
 
@@ -99,9 +101,14 @@ def _read_result(folder: Path) -> dict[str, Any] | None:
 
 
 def wait_for_result(
-    ctx: JobContext, kaggle: Kaggle, job: dict[str, Any]
+    ctx: JobContext, kaggle: Kaggle, job: dict[str, Any], *, try_again: bool = True
 ) -> tuple[dict[str, Any], Path]:
-    """Poll Kaggle until this job's run has finished, then return its result.json and folder."""
+    """Poll Kaggle until this job's run has finished, then return its result.json and folder.
+
+    A run that failed is normally repeated by itself; with ``try_again`` off (long runs that
+    use much of the week's free GPU time) that is left to the operator.
+    """
+    failure: type[JobError] = RetryableJobError if try_again else FatalJobError
     poll = float(os.environ.get("ACCC_KAGGLE_POLL_SECONDS", "20"))
     started = time.monotonic()
     stale, last, checked = 0, "", 0
@@ -128,7 +135,7 @@ def wait_for_result(
         )
         if not ours:
             if status == "error":
-                raise RetryableJobError(
+                raise failure(
                     "the Kaggle run failed before reporting a result (its log on Kaggle shows why)",
                     code="kaggle_run_failed",
                 )
@@ -143,7 +150,7 @@ def wait_for_result(
             message = f"the Kaggle run failed: {error.get('message', 'no details')}"
             if code in FATAL_HINTS:
                 raise FatalJobError(f"{message}. {FATAL_HINTS[code]}"[:1500], code=f"kaggle_{code}")
-            raise RetryableJobError(message[:1500], code="kaggle_run_failed")
+            raise failure(message[:1500], code="kaggle_run_failed")
         return result, folder
 
 
@@ -174,9 +181,20 @@ def build_sheet_job(ctx: JobContext) -> dict[str, Any]:
     }
 
 
-def _launch(
-    ctx: JobContext, template: Path, job: dict[str, Any], default_slug: str
-) -> tuple[dict[str, Any], Path, str | None]:
+def time_limit(ctx: JobContext) -> int:
+    """How long the run may take on Kaggle, in seconds."""
+    return int(min(ctx.manifest.limits.max_runtime_seconds, 3 * 3600))
+
+
+def launch(
+    ctx: JobContext,
+    template: Path,
+    job: dict[str, Any],
+    default_slug: str,
+    *,
+    files: Sequence[bytes] = (),
+    try_again: bool = True,
+) -> tuple[dict[str, Any], Path, int | None]:
     """Push ``template`` with ``job`` to Kaggle and wait: (result, output folder, version)."""
     tools = ctx.tools
     command, username = tools.kaggle_cli, tools.kaggle_username
@@ -194,17 +212,16 @@ def _launch(
     folder = ctx.workdir / "kernel"
     folder.mkdir()
     (folder / "run.py").write_text(
-        render_script(template.read_text(encoding="utf-8"), job), encoding="utf-8"
+        render_script(template.read_text(encoding="utf-8"), job, files), encoding="utf-8"
     )
     metadata = kernel_metadata(username, slug, accelerator)
     (folder / "kernel-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
     kaggle = Kaggle(ctx, command, username, slug)
     ctx.progress(0.02, "sending the job to Kaggle")
-    timeout = int(min(ctx.manifest.limits.max_runtime_seconds, 3 * 3600))
-    version = kaggle.push(folder, accelerator, timeout)
+    version = kaggle.push(folder, accelerator, time_limit(ctx))
     ctx.log(f"kaggle: pushed version {version or '?'} of {kaggle.kernel} (private)")
-    result, output = wait_for_result(ctx, kaggle, job)
+    result, output = wait_for_result(ctx, kaggle, job, try_again=try_again)
     return result, output, version
 
 
@@ -220,7 +237,7 @@ def _checked_png(output: Path, name: object) -> Path:
     return path
 
 
-def _record_metrics(ctx: JobContext, result: dict[str, Any], version: str | None) -> None:
+def _record_metrics(ctx: JobContext, result: dict[str, Any], version: int | None) -> None:
     seconds = result.get("seconds") or {}
     ctx.metrics.update(
         {
@@ -243,7 +260,7 @@ def character_sheets(ctx: JobContext) -> list[ProducedFile]:
         f"kaggle: pose sheet with {len(job['poses'])} pose(s) at {job['width']}x{job['height']}, "
         f"{job['takes']} take(s), seed {job['seed']}"
     )
-    result, output, version = _launch(ctx, SHEET_TEMPLATE, job, "accc-character-sheets")
+    result, output, version = launch(ctx, SHEET_TEMPLATE, job, "accc-character-sheets")
     files: list[ProducedFile] = []
     for item in result.get("images") or []:
         path = _checked_png(output, item.get("file"))
@@ -284,7 +301,7 @@ def scene_images(ctx: JobContext) -> list[ProducedFile]:
     job = build_job(ctx)
     size = f"{job['width']}x{job['height']}"
     ctx.log(f"kaggle: {len(job['prompts'])} scene(s) at {size}, seed {job['seed']}")
-    result, output, version = _launch(ctx, TEMPLATE, job, "accc-scene-images")
+    result, output, version = launch(ctx, TEMPLATE, job, "accc-scene-images")
     files: list[ProducedFile] = []
     listed = result.get("images") or [
         {"file": name, "scene": i + 1, "take": 1, "seed": int(result.get("seed", job["seed"])) + i}

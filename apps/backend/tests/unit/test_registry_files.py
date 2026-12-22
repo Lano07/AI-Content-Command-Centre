@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -362,8 +363,37 @@ def test_milestone_3_workflow_is_registered() -> None:
     assert (kaggle.cost_class, kaggle.integration_status, kaggle.capabilities) == (
         "free",
         "available",
-        ["image"],
+        ["image", "video"],
     )
+
+
+def test_the_clip_workflow_uses_only_checked_pinned_models() -> None:
+    config = load_provider_config(REPO / "config" / "providers.toml")
+    specs = {w.spec.id: w.spec for w in load_workflows(REPO / "workflows", REPO)}
+    clips = specs["video.wan-scenes@1"]
+    assert (clips.engine, clips.capability, clips.providers) == (
+        "diffusers",
+        "video",
+        ["kaggle-free"],
+    )
+    helpers = clips.engine_config["helper_models"]
+    assert len(helpers) == 2
+    for model_id in [clips.model, *helpers]:  # all of them may be used on a monetised channel
+        model = config.model(model_id)
+        assert model is not None and model.commercial_use == "allowed", model_id
+        assert model.verified_on is not None and model.code_licence and model.weights_licence
+    # The exact files that were checked: a repository's name alone can change its contents.
+    for name, source in clips.engine_config["models"].items():
+        assert re.fullmatch(r"[0-9a-f]{40}", source["revision"]), name
+    assert "diffusers==0.43.0" in clips.engine_config["packages"]
+
+
+def test_an_unknown_helper_model_is_refused() -> None:
+    config = load_provider_config(REPO / "config" / "providers.toml")
+    data = workflow_data(engine_config={"helper_models": ["surprise-upscaler"]})
+    loaded = LoadedWorkflow(WorkflowSpec.model_validate(data), "workflows/x.v1.json")
+    with pytest.raises(RegistryError, match=r"'surprise-upscaler' is not in providers\.toml"):
+        check_workflow_references(config, [loaded])
 
 
 def test_one_text_value_counts_as_a_one_item_list() -> None:

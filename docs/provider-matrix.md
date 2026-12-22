@@ -4,7 +4,7 @@ A readable copy of [`config/providers.toml`](../config/providers.toml), the file
 two ever disagree, the TOML file wins, and the test `test_provider_matrix_matches_the_registry` fails until this
 page is updated.
 
-Snapshot: **4 December 2026**. Sources were checked on that date.
+Snapshot: **22 December 2026** (Kaggle and the video models; everything else was last checked on the date in its row).
 
 ## How to read it
 
@@ -23,7 +23,7 @@ Snapshot: **4 December 2026**. Sources were checked on that date.
 | :- | :- | :- | :- | :- | :- | :- | :- |
 | `mock` | Mock worker (placeholder media) | local | `http_pull` | free | available | 2026-12-04 | this repository (`accc_worker/handlers/mock.py`) |
 | `local-cpu` | Local CPU worker (Kokoro narration, FFmpeg rendering) | local | `http_pull` | free | available | 2026-12-04 | your own computer; no external service |
-| `kaggle-free` | Kaggle notebooks (free GPU quota) | remote | `kaggle_api` | free | available | 2026-12-04 | [Kaggle notebooks docs](https://www.kaggle.com/docs/notebooks) |
+| `kaggle-free` | Kaggle notebooks (free GPU quota) | remote | `kaggle_api` | free | available | 2026-12-22 | [Kaggle notebooks docs](https://www.kaggle.com/docs/notebooks) |
 | `colab-free` | Google Colab (free tier) | remote | `folder` | free | planned (M3) | 2026-12-04 | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
 | `hf-zerogpu` | Hugging Face ZeroGPU Space (free account) | remote | none | free | planned | 2026-12-04 | [ZeroGPU docs](https://huggingface.co/docs/hub/spaces-zerogpu) |
 | `comfy-partner-nodes` | ComfyUI Partner Nodes (formerly API nodes) | remote | none | paid | excluded | 2026-12-04 | [Comfy docs: Partner Nodes](https://docs.comfy.org/tutorials/partner-nodes/overview) |
@@ -34,9 +34,11 @@ Snapshot: **4 December 2026**. Sources were checked on that date.
 - **`local-cpu`**: runs on your computer, so there is no quota. Kokoro runs in its own isolated environment
   (`tools/kokoro`); FFmpeg is your installed copy. It offers the `audio` and `editing` capabilities.
 - **`kaggle-free`**: about 30 GPU hours per week (the number varies; see your account settings), 12-hour
-  sessions, T4 or P100 GPUs. Phone verification is needed for GPU and internet access. Since Milestone 3, image jobs
-  run as private, headless notebook versions pushed by the official Kaggle CLI; results are downloaded, so nothing
-  connects to your PC. It offers the `image` capability. Needs your Kaggle sign-in and `ACCC_KAGGLE_USERNAME`.
+  sessions, two T4 GPUs per session (an hour with both counts as one hour; the older P100 was retired on
+  15 September 2026). Phone verification is needed for GPU and internet access. Jobs run as private, headless
+  notebook versions pushed by the official Kaggle CLI; results are downloaded, so nothing connects to your PC. It
+  offers the `image` (Milestone 3) and `video` (Milestone 8) capabilities. Needs your Kaggle sign-in and
+  `ACCC_KAGGLE_USERNAME`.
 - **`colab-free`**: at most 12 hours per session; GPUs are not guaranteed and the limits are not published. The
   free tier forbids remote proxies, web UIs and distributed workers. Milestone 3 candidate: you start the notebook
   yourself, and it runs a finite batch of jobs headlessly, exchanging files through a Google Drive folder.
@@ -52,7 +54,8 @@ Snapshot: **4 December 2026**. Sources were checked on that date.
 
 Code licence and weights licence are recorded separately, because they often differ. Monetised channels only
 accept models whose commercial use is `allowed` and that have a verification date. A model with an `unknown`
-licence is refused everywhere.
+licence is refused everywhere. A workflow can use helper models besides its main one (`helper_models` in its
+`engine_config`); the policy checks each of them the same way.
 
 | ID | Model | Capability | Code licence | Weights licence | Commercial use | Verified | Source |
 | :- | :- | :- | :- | :- | :- | :- | :- |
@@ -63,8 +66,11 @@ licence is refused everywhere.
 | `sdxl-base-1.0` | Stable Diffusion XL base 1.0 | image | Apache-2.0 (diffusers 0.43) | CreativeML Open RAIL++-M | allowed | 2026-12-04 | [model card](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) |
 | `flux2-klein-4b` | FLUX.2 [klein] 4B | image | depends on the runner | Apache-2.0 | allowed | 2026-12-04 | [Black Forest Labs](https://bfl.ai/models/flux-2-klein) |
 | `flux2-klein-9b` | FLUX.2 [klein] 9B | image | depends on the runner | not recorded | non_commercial | 2026-12-04 | [Black Forest Labs](https://bfl.ai/models/flux-2-klein) |
-| `wan2.2-ti2v-5b` | Wan 2.2 TI2V-5B | video | depends on the runner | Apache-2.0 (per model card) | allowed | 2026-12-04 | [model card](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) |
-| `ltx-2.5` | LTX-2.5 | video | depends on the runner | LTX-2 Community License | conditional | 2026-12-04 | [licence](https://ltx.io/model/license) |
+| `wan2.2-i2v-a14b-lightx2v` | Wan 2.2 I2V-A14B, 4-step version by LightX2V | video | Apache-2.0 (diffusers 0.43) | Apache-2.0 | allowed | 2026-12-22 | [Wan 2.2](https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B), [LightX2V](https://huggingface.co/lightx2v/Wan2.2-Distill-Models), [the copy we download](https://huggingface.co/Abiray/Wan2.2-LightX2V-260412-4STEP-GGUF) |
+| `real-esrgan-x4plus` | Real-ESRGAN x4plus (enlarges video frames) | video | BSD-3-Clause | BSD-3-Clause | allowed | 2026-12-22 | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), [weights](https://huggingface.co/Comfy-Org/Real-ESRGAN) |
+| `rife-4.26` | RIFE 4.26 (smooths video to 30 frames a second) | video | MIT | MIT | allowed | 2026-12-22 | [Practical-RIFE](https://github.com/hzwer/Practical-RIFE), [weights](https://huggingface.co/Comfy-Org/Frame-Interpolation) |
+| `wan2.2-ti2v-5b` | Wan 2.2 TI2V-5B | video | depends on the runner | Apache-2.0 (per model card) | allowed | 2026-12-22 | [model card](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) |
+| `ltx-2.5` | LTX-2.5 | video | depends on the runner | LTX-2.x Community License | conditional | 2026-12-22 | [licence](https://ltx.io/model/license) |
 
 ### Notes
 
@@ -79,7 +85,13 @@ licence is refused everywhere.
   the T4 lacks. It waits for a benchmark on your Kaggle account (ADR-022). The newer "flux-3-image-klein" is not
   listed: it is gated under a community licence with unclear commercial terms.
 - **`flux2-klein-9b`**: listed only so the policy refuses it on monetised channels. Prefer the 4B variant.
-- **`wan2.2-ti2v-5b`**: a later experiment; it needs offloading on 16 GB GPUs. Re-check the licence file before use.
+- **`wan2.2-i2v-a14b-lightx2v`**: makes the clips of `video.wan-scenes` (ADR-037). Every part is Apache-2.0: Alibaba's
+  Wan 2.2, LightX2V's 4-step version of it (April 2026), and the compressed (GGUF, Q4_K_M) copy we download, whose
+  contents were compared with a second conversion. About 31 GB is downloaded per run, public and ungated.
+- **`real-esrgan-x4plus`**, **`rife-4.26`**: small helpers that enlarge and smooth those clips. The Kaggle script holds
+  our own compact versions of the two networks; the notices their licences ask for are in
+  `cloud-workers/shared/accc_worker/remote/THIRD_PARTY.md`.
+- **`wan2.2-ti2v-5b`**: not used; see the table of video models below.
 - **`ltx-2.5`**: free commercial use only for entities under $10M annual revenue, and not an open-source licence.
   The weights are gated.
 
@@ -99,7 +111,20 @@ The Kokoro environment itself (kokoro-onnx 0.6.1, onnxruntime 1.32, numpy 2.5 an
 
 The Kaggle CLI environment (kaggle 2.2.5, Apache-2.0, with `six`, MIT, which kaggle 2.2.5 imports without declaring)
 is pinned by `tools/kaggle/uv.lock`. On Kaggle, the notebook installs diffusers 0.43.0 (Apache-2.0) and its helpers
-(transformers, accelerate, safetensors: Apache-2.0), keeping Kaggle's own torch.
+(transformers, accelerate, safetensors: Apache-2.0; for clips also gguf, MIT, and imageio-ffmpeg, BSD-2-Clause, which
+brings its own FFmpeg program), keeping Kaggle's own torch.
+
+## Considered for moving scenes and not used (Milestone 8, checked 22 Dec 2026)
+
+| Model | Why not | Source |
+| :- | :- | :- |
+| Wan2.2-TI2V-5B-Turbo (4 steps) | The authors' licence is **CC BY-NC-SA 4.0** (no commercial use), although copies on Hugging Face are labelled Apache-2.0 | [authors' repository](https://github.com/quanhaol/Wan2.2-TI2V-5B-Turbo) |
+| FastWan2.2-TI2V-5B (3 steps) | Apache-2.0 and small, but made for text-to-video: people report faces changing when it starts from a picture | [model card](https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers) |
+| LTX-2.5 | Community licence with a revenue limit, gated weights: `conditional` | [licence](https://ltx.io/model/license) |
+| HunyuanVideo 1.5 | Tencent's own licence; does not apply in the EU, the UK and South Korea: `conditional` | [model page](https://huggingface.co/tencent/HunyuanVideo-1.5) |
+| Kandinsky 6.0 Lite | Labelled MIT, but it ships HunyuanVideo's VAE file, which carries Tencent's licence: `conditional` | [organisation](https://huggingface.co/kandinskylab) |
+| MiniMax H3 | Its licence excludes the US, the EU, the UK and South Korea | [organisation](https://huggingface.co/MiniMaxAI) |
+| Motif-Video-2B, LongCat-Video, PAN2 | Free to use, but far too slow or too large for a free GPU (50 steps; 54 GB; 67 GB) | their model cards |
 
 ## Considered for characters and not used (Milestone 5, checked 5 Dec 2026)
 

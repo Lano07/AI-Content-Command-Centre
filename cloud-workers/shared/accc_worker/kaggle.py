@@ -26,6 +26,11 @@ from accc_worker.errors import FatalJobError, RetryableJobError
 from accc_worker.process import run_tool
 
 PLACEHOLDER = "__ACCC_JOB__"
+#: Where a script that needs files (pictures to animate) receives them, in base85.
+FILES_PLACEHOLDER = "__ACCC_FILES__"
+#: Kaggle refuses a script of 1 MB or more; this leaves some room (ADR-037).
+MAX_SCRIPT_BYTES = 950_000
+_LINE = 120  # characters of base85 per line, so editors can still open the script
 SIGN_IN_HINT = (
     "Kaggle is not signed in on this computer. Run the Kaggle CLI's `auth login` once "
     "(see `uv run accc tools check`), then retry the job"
@@ -55,12 +60,28 @@ def kernel_metadata(username: str, slug: str, accelerator: str) -> dict[str, Any
     }
 
 
-def render_script(template: str, job: dict[str, Any]) -> str:
-    """Embed the job's settings in the script (base64, so no quoting can break the code)."""
+def render_script(template: str, job: dict[str, Any], files: Sequence[bytes] = ()) -> str:
+    """Embed the job's settings in the script (base64, so no quoting can break the code), and
+    its files if the script takes any (base85: a quarter larger than the files themselves)."""
     if template.count(PLACEHOLDER) != 1:
         raise ValueError("the remote script must contain the job placeholder exactly once")
     encoded = base64.b64encode(json.dumps(job, separators=(",", ":")).encode("utf-8")).decode()
-    return template.replace(PLACEHOLDER, encoded)
+    script = template.replace(PLACEHOLDER, encoded)
+    if FILES_PLACEHOLDER in template or files:
+        if template.count(FILES_PLACEHOLDER) != 1:
+            raise ValueError("the remote script must contain the files placeholder exactly once")
+        text = base64.b85encode(b"".join(files)).decode("ascii")
+        lines = (text[start : start + _LINE] for start in range(0, len(text), _LINE))
+        script = script.replace(FILES_PLACEHOLDER, "\n".join(lines))
+    if len(script.encode("utf-8")) > MAX_SCRIPT_BYTES:
+        raise ValueError("the script is too large for Kaggle (1 MB at most)")
+    return script
+
+
+def room_for_files(template: str, job: dict[str, Any]) -> int:
+    """How many bytes of files fit in this job's script."""
+    left = MAX_SCRIPT_BYTES - len(render_script(template, job).encode("utf-8"))
+    return max(0, left * _LINE // (_LINE + 1) * 4 // 5 - 4)
 
 
 def parse_status(text: str) -> str:
