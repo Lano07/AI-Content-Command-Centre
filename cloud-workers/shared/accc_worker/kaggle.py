@@ -186,7 +186,7 @@ class Kaggle:
         except OSError as error:  # not worth failing the job for
             self.ctx.log(f"kaggle: could not write down which run this is: {error}")
 
-    def _run(self, label: str, *args: str) -> str:
+    def _run(self, label: str, *args: str, routine: bool = False) -> str:
         lines: list[str] = []
         result = run_tool(
             self.ctx,
@@ -195,6 +195,7 @@ class Kaggle:
             label=label,
             on_line=lines.append,
             check=False,
+            routine=routine,
         )
         text = "\n".join([*lines, result.stderr_tail])
         if _signed_out(text):
@@ -218,7 +219,9 @@ class Kaggle:
         return parse_version(text)
 
     def status(self) -> str:
-        return parse_status(self._run("kaggle status", "kernels", "status", self.kernel))
+        # Asked every 20 seconds: logging each time would push everything else out of the log.
+        text = self._run("kaggle status", "kernels", "status", self.kernel, routine=True)
+        return parse_status(text)
 
     def output(self, destination: Path) -> None:
         destination.mkdir(parents=True, exist_ok=True)

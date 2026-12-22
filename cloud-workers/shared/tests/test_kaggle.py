@@ -299,6 +299,14 @@ def test_a_run_is_not_picked_up_for_ever(kaggle_ctx) -> None:  # type: ignore[no
     assert fake_state(kaggle_ctx)["pushes"] == 2
 
 
+def test_an_hour_of_waiting_does_not_fill_the_jobs_log(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = kaggle_ctx("ok")
+    scene_images(ctx)
+    log = ctx.log_tail()
+    assert "pushed version 7" in log and "kaggle: complete" in log
+    assert "kaggle status" not in log  # asked every 20 seconds; the page shows the last 50 lines
+
+
 def test_a_moment_without_network_does_not_cost_the_run(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
     ctx = kaggle_ctx("flaky")
     assert len(scene_images(ctx)) == 2

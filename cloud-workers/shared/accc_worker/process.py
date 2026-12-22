@@ -41,10 +41,13 @@ def run_tool(
     label: str,
     on_line: Callable[[str], None] | None = None,
     check: bool = True,
+    routine: bool = False,
 ) -> ProcessResult:
-    """Run ``args`` in ``cwd``. ``on_line`` receives each line the program prints."""
+    """Run ``args`` in ``cwd``. ``on_line`` receives each line the program prints. A
+    ``routine`` command, one that is repeated many times, stays out of the job's log."""
     ctx.check_cancelled()
-    ctx.log(f"{label}: started")
+    if not routine:
+        ctx.log(f"{label}: started")
     errors: deque[str] = deque(maxlen=40)
     process = subprocess.Popen(  # noqa: S603 - arguments are built by the handlers, never a shell
         list(args),
@@ -76,7 +79,8 @@ def run_tool(
         for reader in readers:
             reader.join(timeout=5)
     tail = "\n".join(errors)
-    ctx.log(f"{label}: exit code {process.returncode}")
+    if not routine:
+        ctx.log(f"{label}: exit code {process.returncode}")
     if check and process.returncode != 0:
         for line in list(errors)[-8:]:
             ctx.log(f"{label}: {line}")
