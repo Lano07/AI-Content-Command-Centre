@@ -468,8 +468,12 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
         "pipe:1",
         "-y",
     ]
-    for index, image in enumerate(images):  # a scene's clip takes the place of its picture
-        args += ["-i", str(clips[index][0] if index in clips else image)]
+    for index, image in enumerate(images):
+        if index in clips:  # takes the place of the picture
+            # One decoder thread each: they play one after another, and threads hold frames.
+            args += ["-threads", "1", "-i", str(clips[index][0])]
+        else:
+            args += ["-i", str(image)]
     for use in uses:  # each use is its own input: a shared, split picture would pile up frames
         args += ["-loop", "1", "-framerate", str(settings.fps)]
         args += ["-t", f"{seconds[use.scene] + 1:.3f}", "-i", str(pictures[use.character])]
