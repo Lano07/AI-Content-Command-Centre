@@ -101,6 +101,11 @@ export function ScenePicker({ production, onChanged }: { production: ProductionO
           ? "Each picture can become a short video clip, made on Kaggle's free GPU. Clips use a good part of your free weekly hours, so try one scene first. A scene without a clip shows its picture with a camera move."
           : "The highlighted take goes into the video. Only approved takes can be chosen."}
       </p>
+      {canMove ? (
+        <p className="hint">
+          {'When you say what moves, keep the subject in the picture: let it come closer, or add "the camera follows it".'}
+        </p>
+      ) : null}
       {canMove && still.length > 1 ? (
         <div className="actions">
           <button type="button" className={production.stage === "ready_to_animate" ? "primary" : ""} disabled={busy}

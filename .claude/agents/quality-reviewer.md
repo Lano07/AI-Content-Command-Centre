@@ -50,9 +50,10 @@ ffmpeg -loglevel error -ss <start> -t <length> -i <video file> -vf "fps=3/<lengt
 
 Look for a face or an animal that turns into another one, limbs that appear, merge or
 bend the wrong way, objects that melt or pop in, writing that crawls, a background that
-warps, and a "movement" that is only a freeze. For a bad clip, name the scene and say
-what to do: make the clip again (`uv run accc productions animate <production-id>
---scenes 4`, perhaps with a simpler `--action`), or keep that scene's picture
+warps, a subject that leaves the picture, and a "movement" that is only a freeze. For a
+bad clip, name the scene and say what to do: make the clip again
+(`uv run accc productions animate <production-id> --scenes 4`, perhaps with a simpler
+`--action`), or keep that scene's picture
 (`uv run accc productions takes <production-id> --clip 4=still`).
 
 ## 3. Check the facts

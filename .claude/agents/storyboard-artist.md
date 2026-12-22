@@ -39,7 +39,8 @@ channel profile too (`uv run accc channels list --json`: `image_style`, `tone`).
 1. **Subject and action:** who or what, doing what ("a red fox mid-leap, body arched").
 2. **Setting:** where and when ("over deep fresh snow at dawn").
 3. **Shot:** extreme close-up, close-up, medium or wide; low or high angle; for a vertical
-   9:16 frame with the subject centred or on a third.
+   9:16 frame with the subject centred or on a third (with room in front of it, if it is
+   going to move sideways).
 4. **Lens and depth:** "85mm portrait, shallow depth of field" for faces and creatures,
    "24mm wide" for places, "macro" for small details.
 5. **Light and mood:** "golden hour", "soft rim light", "volumetric light rays",
@@ -61,6 +62,11 @@ model gets the picture as the first frame and this text, and nothing else.
 - One continuous movement of the subject, then what stirs around it: "The three emus
   sprint towards the viewer, long legs pumping, dust flying up behind them. The wheat
   bends in the wind."
+- **Keep the subject in the picture to the end.** Something that runs sideways is gone
+  after a second or two, and the model invents what comes next: in a test, an emu that ran
+  out of the picture grew a beak on its back. Let it come towards the viewer, let it move
+  on the spot, or write that the camera goes along: "The camera follows them at the same
+  speed, so both birds stay in the middle of the picture."
 - Give every scene some life, even quiet ones: smoke drifts, cloth and grass move, light
   flickers, water ripples.
 - Close-ups of faces: small movements only ("blinks, breathes heavily, slowly turns his
@@ -68,7 +74,8 @@ model gets the picture as the first frame and this text, and nothing else.
 - Do not ask for several actions in a row, new people or objects coming in, or a change
   of place: that is the next scene's job. No talking or lip movements: the voice is a
   narrator's.
-- Do not describe the camera here; `motion` is added to the text for you.
+- Leave the camera out, unless it follows something: `motion` is added to the text for
+  you. A sentence about the camera in `action` takes the place of `motion` in the clip.
 - It must be possible *from this picture*: if he should turn his head, the picture must
   show his head.
 

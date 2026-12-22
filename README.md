@@ -170,6 +170,8 @@ delete a video. Your sign-in is kept in Windows Credential Manager.
 **Moving scenes.** After you approve the pictures, each one can become a short video clip: press **Bring all scenes to
 life** on the project page, or try one scene first. Approve the clip job, watch the clips in **Approvals**, and pick
 clip or picture for each scene. You can change what moves ("the emus sprint through the wheat") and make a clip again.
+Keep the subject in the picture: let it come closer, or add "the camera follows them at the same speed". Something that
+runs out of the picture leaves the model guessing what comes next.
 A scene without a good clip keeps its picture, so a Short never gets stuck. To go without clips, untick **Moving
 scenes** when you produce, or put `"moving_scenes": false` in the channel profile.
 
