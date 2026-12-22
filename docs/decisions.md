@@ -832,7 +832,7 @@ enough for about 30 GPU hours a week, and it must keep the look of the pictures 
 | Model | Licence of the weights | Verdict |
 | :- | :- | :- |
 | **Wan 2.2 I2V-A14B + LightX2V's 4-step version** | Apache-2.0, both | **Chosen** |
-| FastWan 2.2 TI2V-5B | Apache-2.0 | Smaller; compared below |
+| FastWan 2.2 TI2V-5B | Apache-2.0 | Allowed and faster, but made for text-to-video: people report faces that change when it starts from a picture |
 | Wan 2.2 TI2V-5B Turbo (quanhaol) | CC BY-NC-SA 4.0 | Refused: non-commercial |
 | LTX-2.5 | LTX-2.x Community License | Refused: conditional (revenue limit, gated) |
 | HunyuanVideo 1.5 | Tencent licence | Refused: conditional (not in the EU, UK or South Korea) |
@@ -870,6 +870,16 @@ enough for about 30 GPU hours a week, and it must keep the look of the pictures 
   its files.
 - **Slower pace.** Moving scenes last 3 to 5 seconds (stills 2 to 3), so a 40-second Short needs 9 to 12 scenes. The
   model makes at most 5 seconds; a longer scene plays its clip a little slower, then holds the last frame.
+
+**Tried before it was built in.** With the real model files, on a processor instead of a GPU (22 December 2026):
+
+- An old major in oil paint slowly turned his head and looked at the viewer, as asked. Face, uniform and brush strokes
+  stayed the same; only the hat changed shape a little. The first frame matches the picture (36 dB), and colour and
+  brightness stay steady. That was at the model's smallest length, 33 frames.
+- Kaggle's T4 works in half precision. The parts around the model give the same result there: frames differ by 0.02 of
+  255 on average, enlarging and smoothing by less than 0.01, and the reading of the texts by 0.2 to 0.5 per cent.
+- Not known until the first run on a GPU: how many minutes a clip takes. The longest clip should need about 14 of the
+  T4's 16 GB (worked out from the model's code); if it does not fit, the script makes a shorter one.
 
 **Found on the way: slightly wrong colours in every render.** FFmpeg converted the pictures with the colour formula for
 SD video, without saying so in the file, and players assume the HD formula: a red of (200, 40, 30) was shown as
