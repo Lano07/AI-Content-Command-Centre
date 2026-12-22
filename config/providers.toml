@@ -230,7 +230,7 @@ weights_licence = "Apache-2.0 (per model card)"
 commercial_use = "allowed"
 licence_url = "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B"
 verified_on = 2026-12-22
-notes = "Not used: the 14B model above moves better and its 4-step version is as fast. Beware of its 4-step 'Turbo' version (quanhaol/Wan2.2-TI2V-5B-Turbo): the authors' licence is CC BY-NC-SA 4.0, although copies on Hugging Face are labelled Apache-2.0."
+notes = "Not used: clips come from the 14B model above, in its 4-step version (ADR-037). Beware of the 5B model's 4-step 'Turbo' version (quanhaol/Wan2.2-TI2V-5B-Turbo): the authors' licence is CC BY-NC-SA 4.0, although copies on Hugging Face are labelled Apache-2.0."
 
 [[models]]
 id = "ltx-2.5"
