@@ -37,6 +37,7 @@ function previewAssets(value: unknown): PreviewAsset[] {
       media_type: asText(record.media_type),
       size_bytes: Number(record.size_bytes ?? 0),
       role: asText(record.role),
+      caption: asText(record.caption),
     };
   });
 }
@@ -84,6 +85,7 @@ function scenesOf(value: unknown): SceneView[] {
       notes: asText(record.notes),
       words: Number(record.words ?? 0),
       motion: asText(record.motion) || "auto",
+      action: asText(record.action),
       speakerName: asText(record.speaker_name),
       cast: asArray(record.cast).map((member) => {
         const m = asRecord(member);
@@ -93,9 +95,10 @@ function scenesOf(value: unknown): SceneView[] {
   });
 }
 
-/** The finished video among a job's results, if any: it needs the editorial checklist. */
+/** The finished video among a job's results, if any: it needs the editorial checklist.
+ * Scene clips (role "clips") are ingredients of a video, so they need none. */
 export function videoOf(assets: PreviewAsset[]): PreviewAsset | undefined {
-  return assets.find((asset) => asset.media_type.startsWith("video/"));
+  return assets.find((asset) => asset.role === "video" && asset.media_type.startsWith("video/"));
 }
 
 /** Input files listed on a generation request ({role, asset_id, filename, ...}). */
@@ -177,6 +180,12 @@ function ApprovalDetails({
           </div>
           {video ? (
             <EditorialChecklist assetId={video.id} editable={approval.status === "pending"} onState={onChecklist} />
+          ) : null}
+          {assets.some((asset) => asset.role === "clips") && approval.status === "pending" ? (
+            <Notice>
+              Watch for faces that change, extra limbs and flicker. If most clips are good, approve: on the project
+              page you can still keep a scene's picture, or make its clip again. Rejecting drops all of these clips.
+            </Notice>
           ) : null}
           {metrics.length > 0 ? (
             <>

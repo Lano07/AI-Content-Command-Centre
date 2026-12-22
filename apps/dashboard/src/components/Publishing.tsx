@@ -375,7 +375,7 @@ function UploadForm({
 
 /** Project page: approved videos, their uploads, and a form to prepare one. */
 export function UploadsSection({ project }: { project: ProjectDetailOut }) {
-  const videos = project.assets.filter((a) => a.kind === "video" && a.status === "approved");
+  const videos = project.assets.filter((a) => a.role === "video" && a.status === "approved");
   const [busy, setBusy] = useState(false);
   const uploads = useResource(
     (signal) => api.uploads.list({ project_id: project.id }, { signal }),

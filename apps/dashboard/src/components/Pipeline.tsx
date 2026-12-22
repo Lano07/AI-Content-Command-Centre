@@ -6,7 +6,6 @@ import type {
   ImageSource,
   ProductionOut,
   ProjectDetailOut,
-  SceneTakesOut,
   ScriptOut,
   SourceOut,
   StoryboardOut,
@@ -15,8 +14,10 @@ import { formatDateTime, timeAgo } from "../lib/format";
 import { safeUrl } from "../lib/links";
 import { Link } from "../lib/router";
 import { jobPath } from "../lib/routes";
+import { RENDER_STAGES, SCENE_STAGES } from "../lib/scenes";
 import { useResource } from "../lib/useResource";
 import { type ClaimView, ScriptView, StoryboardView } from "./Drafts";
+import { ScenePicker } from "./Scenes";
 import { Badge, Empty, Problem, Section } from "./ui";
 
 export function newest<T extends { status: string; version: number }>(items: T[], status?: string): T | undefined {
@@ -99,6 +100,8 @@ function ProduceForm({
 }) {
   const profileSource = project.channel.profile?.image_source;
   const [images, setImages] = useState<ImageSource>(profileSource === "placeholder" ? "placeholder" : "sdxl");
+  const episode = storyboard.scenes.some((scene) => scene.cast.length > 0);
+  const [moving, setMoving] = useState(project.channel.profile?.moving_scenes !== false);
   const music = project.assets.filter((a) => a.role === "music" && a.status === "approved");
   const [musicId, setMusicId] = useState("");
   const library = useResource((signal) => api.library.list({ status: "active" }, { signal }), []);
@@ -121,7 +124,8 @@ function ProduceForm({
 
   function produce(event: FormEvent) {
     event.preventDefault();
-    void act(() => api.pipeline.produce(storyboard.id, { images, music_asset_id: musicId || null }));
+    const moving_scenes = images === "sdxl" && !episode ? moving : null; // null: not a choice here
+    void act(() => api.pipeline.produce(storyboard.id, { images, music_asset_id: musicId || null, moving_scenes }));
   }
 
   return (
@@ -171,6 +175,15 @@ function ProduceForm({
           </button>
         </div>
       </div>
+      {images === "sdxl" && !episode ? (
+        <label className="check-row">
+          <input type="checkbox" checked={moving} onChange={(e) => setMoving(e.target.checked)} />
+          <span>
+            Moving scenes: after you choose the pictures, turn them into short video clips.{" "}
+            <span className="muted">You can still render with the pictures instead.</span>
+          </span>
+        </label>
+      ) : null}
       <Problem error={error} />
       <div className="actions">
         <button type="submit" className="primary" disabled={busy}>
@@ -181,63 +194,17 @@ function ProduceForm({
   );
 }
 
-/** Several takes per scene: click the one the video should use. */
-export function TakePicker({ productionId }: { productionId: string }) {
-  const loaded = useResource((signal) => api.pipeline.takes(productionId, { signal }), [productionId]);
-  const [scenes, setScenes] = useState<SceneTakesOut[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const current = scenes ?? loaded.data;
-  if (!current || !current.some((scene) => scene.takes.length > 1)) return null;
-
-  async function choose(scene: number, assetId: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      setScenes(await api.pipeline.chooseTakes(productionId, { [String(scene)]: assetId }));
-    } catch (caught) {
-      setError(caught);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="takes">
-      <h4>Choose a take for each scene</h4>
-      <p className="hint">The highlighted take goes into the video. Only approved takes can be chosen.</p>
-      {current.map((scene) => (
-        <div key={scene.scene} className="take-row">
-          <p className="muted">
-            Scene {scene.scene}: {scene.visual}
-          </p>
-          <div className="take-options">
-            {scene.takes.map((take) => (
-              <button
-                key={take.asset_id}
-                type="button"
-                className={take.asset_id === scene.chosen ? "take chosen" : "take"}
-                aria-pressed={take.asset_id === scene.chosen}
-                aria-label={`Scene ${scene.scene}, take ${take.take}`}
-                disabled={busy || take.status !== "approved"}
-                onClick={() => choose(scene.scene, take.asset_id)}
-              >
-                <img src={take.content_url} alt="" loading="lazy" />
-                <span>Take {take.take}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-      <Problem error={error} />
-    </div>
-  );
-}
+const RENDER_LABELS: Record<string, string> = {
+  ready_to_animate: "Render with the still pictures",
+  video_rejected: "Render again",
+  render_failed: "Render again",
+};
 
 function ProductionCard({ production, onChanged }: { production: ProductionOut; onChanged: () => void }) {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const canRender = ["ready_to_render", "video_rejected", "render_failed"].includes(production.stage);
+  const active = production.status === "active";
+  const canRender = active && RENDER_STAGES.includes(production.stage);
 
   async function render() {
     setBusy(true);
@@ -255,6 +222,7 @@ function ProductionCard({ production, onChanged }: { production: ProductionOut; 
   const jobs: [string, string | null][] = [
     ["Narration", production.narration_job_id],
     ...production.image_job_ids.map((id, index): [string, string] => [`Images ${index + 1}`, id]),
+    ...production.clip_job_ids.map((id, index): [string, string] => [`Clips ${index + 1}`, id]),
     ["Video", production.render_job_id],
   ];
   return (
@@ -281,9 +249,14 @@ function ProductionCard({ production, onChanged }: { production: ProductionOut; 
             </Link>
           ))}
       </p>
-      {production.status === "active" &&
-      ["ready_to_render", "video_rejected", "render_failed"].includes(production.stage) ? (
-        <TakePicker productionId={production.id} />
+      {["clips_approval", "clips_review"].includes(production.stage) ? (
+        <p>
+          The {production.stage === "clips_review" ? "clips wait" : "clip job waits"} for you in{" "}
+          <Link to="/approvals">Approvals</Link>.
+        </p>
+      ) : null}
+      {active && SCENE_STAGES.includes(production.stage) ? (
+        <ScenePicker production={production} onChanged={onChanged} />
       ) : null}
       {production.stage === "video_review" ? (
         <p>
@@ -291,10 +264,11 @@ function ProductionCard({ production, onChanged }: { production: ProductionOut; 
         </p>
       ) : null}
       <Problem error={error} />
-      {canRender && production.status === "active" ? (
+      {canRender ? (
         <div className="actions">
-          <button type="button" className="primary" disabled={busy} onClick={render}>
-            {production.stage === "ready_to_render" ? "Render the video" : "Render again"}
+          <button type="button" className={production.stage === "ready_to_animate" ? "" : "primary"} disabled={busy}
+            onClick={render}>
+            {RENDER_LABELS[production.stage] ?? "Render the video"}
           </button>
         </div>
       ) : null}

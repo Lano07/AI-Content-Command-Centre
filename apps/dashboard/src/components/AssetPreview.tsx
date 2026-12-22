@@ -33,6 +33,8 @@ export interface PreviewAsset {
   size_bytes: number;
   role?: string;
   status?: AssetOut["status"];
+  /** What a clip was asked to show. */
+  caption?: string;
 }
 
 export function AssetPreview({ asset }: { asset: PreviewAsset }) {
@@ -58,6 +60,7 @@ export function AssetPreview({ asset }: { asset: PreviewAsset }) {
         <span className="asset-name" title={asset.filename}>
           {asset.role ? <strong>{asset.role}</strong> : null} {asset.filename}
         </span>
+        {asset.caption ? <span className="asset-caption">{asset.caption}</span> : null}
         <span className="muted">
           {type}, {formatBytes(asset.size_bytes)}
         </span>

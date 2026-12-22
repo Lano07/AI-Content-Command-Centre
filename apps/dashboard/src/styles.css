@@ -903,10 +903,11 @@ table.history td {
     padding: 1rem;
   }
 
+  /* The menu takes several rows here: let it scroll away with the page. */
   .topbar {
+    position: static;
     padding: 0.5rem 1rem;
   }
-
 }
 
 /* -- production pipeline (Milestone 4) ---------------------------------------------- */
@@ -1083,8 +1084,18 @@ textarea.code {
   margin: 0.25rem 0;
 }
 
+.takes > .actions {
+  margin: 0.5rem 0 1rem;
+}
+
 .take-row + .take-row {
-  margin-top: 0.5rem;
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.take-row > p {
+  margin: 0 0 0.35rem;
 }
 
 .take-options {
@@ -1110,9 +1121,68 @@ textarea.code {
   border-radius: 4px;
 }
 
+.take video {
+  width: 126px;
+  height: 224px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #000;
+}
+
 .take.chosen {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Moving scenes: the picture on the left, what moves on the right */
+.scene-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+}
+
+.scene-choices .hint {
+  margin: 0 0 0.25rem;
+}
+
+.still-option {
+  display: grid;
+  place-items: center;
+  width: 108px;
+  min-height: 192px;
+  padding: 0.5rem;
+}
+
+.bring-to-life {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  justify-content: start;
+  margin-top: 0.5rem;
+}
+
+.bring-to-life label {
+  font-size: 0.85rem;
+}
+
+@media (min-width: 641px) {
+  .bring-to-life {
+    grid-template-columns: minmax(12rem, 40rem) auto;
+  }
+
+  .bring-to-life label {
+    grid-column: 1 / -1;
+  }
+}
+
+.asset-caption {
+  flex-basis: 100%;
+}
+
+.action-line {
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
 }
 
 /* YouTube uploads (Milestone 6) */
