@@ -20,6 +20,10 @@ WORDS_PER_SECOND = 2.9
 #: Scenes an SDXL job draws at most (``image.sdxl-scenes`` v1 accepts 8 scenes).
 SCENES_PER_IMAGE_JOB = 8
 
+#: Clips a moving-scenes job makes at most (``video.wan-scenes`` v1): their pictures travel
+#: inside the job's script, and Kaggle refuses a script over 1 MB (ADR-037).
+SCENES_PER_CLIP_JOB = 8
+
 #: Images the vertical Short renderer accepts at most.
 MAX_SCENES = 30
 

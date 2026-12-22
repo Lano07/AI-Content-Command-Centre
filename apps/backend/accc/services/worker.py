@@ -46,7 +46,7 @@ from accc.services import audit, storage
 from accc.services.approvals import create_approval
 from accc.services.errors import Invalid, LeaseConflict, NotFound, PayloadTooLarge
 from accc.services.jobs import transition
-from accc.services.policy import job_decision
+from accc.services.policy import helper_model_ids, job_decision
 from accc.services.runtime import Runtime
 
 PROTOCOL = "accc.job/1"
@@ -470,6 +470,21 @@ async def receive_upload(
 # -- complete -----------------------------------------------------------------------------------
 
 
+def _review_entry(asset: Asset) -> dict[str, Any]:
+    """A result file as the operator's review card lists it."""
+    entry: dict[str, Any] = {
+        "id": asset.id,
+        "role": asset.role,
+        "media_type": asset.media_type,
+        "filename": asset.filename,
+        "size_bytes": asset.size_bytes,
+    }
+    action = asset.meta.get("action")
+    if isinstance(action, str) and action:
+        entry["caption"] = action[:800]  # what a clip was asked to show, to compare with it
+    return entry
+
+
 def complete(
     session: Session,
     runtime: Runtime,
@@ -549,6 +564,8 @@ def complete(
         "model_id": workflow.model_id,
         "worker_id": job.worker_id,
     }
+    if helpers := helper_model_ids(workflow.engine_config):
+        provenance["helper_models"] = helpers
     for output in request.outputs:
         target = destination / output.filename
         (staging / output.filename).replace(target)
@@ -594,16 +611,7 @@ def complete(
         summary=f"{len(assets)} file(s) from {workflow.name} on {job.provider_id}",
         details={
             "job_id": job.id,
-            "assets": [
-                {
-                    "id": a.id,
-                    "role": a.role,
-                    "media_type": a.media_type,
-                    "filename": a.filename,
-                    "size_bytes": a.size_bytes,
-                }
-                for a in assets
-            ],
+            "assets": [_review_entry(a) for a in assets],
             "metrics": request.metrics,
         },
         requested_by=worker.label,

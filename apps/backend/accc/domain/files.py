@@ -15,6 +15,12 @@ from pathlib import Path
 
 from accc.domain.enums import AssetKind
 
+#: A finished video: the only file with an editorial checklist, and the only kind to upload.
+FINISHED_VIDEO_ROLE = "video"
+#: A scene's clip: a few seconds of video made from its picture (ADR-037). An ingredient
+#: of a video, like a picture, so it needs no checklist of its own.
+SCENE_CLIP_ROLE = "clips"
+
 # Same rule as the worker runtime (accc_worker.protocol.SAFE_FILENAME).
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 

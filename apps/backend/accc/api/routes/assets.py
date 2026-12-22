@@ -19,12 +19,19 @@ def list_assets(
     job_id: str | None = None,
     status: AssetStatus | None = None,
     kind: AssetKind | None = None,
+    role: str | None = Query(default=None, max_length=40),
     limit: int = Query(default=200, ge=1, le=1000),
     _: Principal = Depends(STAFF),
 ) -> list[AssetOut]:
     with get_runtime(request).db.read() as session:
         rows = assets.list_assets(
-            session, project_id=project_id, job_id=job_id, status=status, kind=kind, limit=limit
+            session,
+            project_id=project_id,
+            job_id=job_id,
+            status=status,
+            kind=kind,
+            role=role,
+            limit=limit,
         )
         return [AssetOut.model_validate(r) for r in rows]
 

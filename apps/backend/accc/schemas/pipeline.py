@@ -7,7 +7,7 @@ editorial reviews and the creative library.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -151,6 +151,9 @@ class SceneIn(Schema):
     notes: str = Field(default="", max_length=500)
     #: The camera move while this scene is on screen ("auto": the next in turn).
     motion: SceneMotion = "auto"
+    #: What moves when the picture becomes a video clip (Milestone 8): "the emus sprint
+    #: through the wheat, dust flying". Blank: gentle natural movement.
+    action: str = Field(default="", max_length=400)
     #: Episodes (Milestone 5): who says this scene's words (a character id; none: the
     #: narrator), and who stands on screen. The visual then describes the empty setting.
     speaker: str | None = Field(default=None, max_length=40)
@@ -182,6 +185,7 @@ class SceneOut(Out):
     notes: str
     words: int
     motion: str = "auto"
+    action: str = ""
     speaker: str | None = None
     speaker_name: str | None = None
     cast: list[CastOut] = []
@@ -212,6 +216,23 @@ class ProduceRequest(Schema):
     voice: str | None = Field(default=None, max_length=40)
     speed: float | None = Field(default=None, ge=0.5, le=2.0)
     music_asset_id: str | None = Field(default=None, max_length=40)
+    #: Turn the pictures into video clips before rendering (ADR-037). Unset: the channel
+    #: profile's ``moving_scenes``, else yes for a Short with SDXL pictures.
+    moving_scenes: bool | None = None
+
+
+class AnimateRequest(Schema):
+    #: Scenes to bring to life (numbers from 1). Unset: every scene that has no clip of the
+    #: picture it uses yet.
+    scenes: list[Annotated[int, Field(ge=1, le=30)]] | None = Field(
+        default=None, min_length=1, max_length=30
+    )
+    #: What moves, for this run only: scene number -> text (else the storyboard's "action").
+    actions: dict[str, Annotated[str, Field(min_length=1, max_length=400)]] = Field(
+        default_factory=dict, max_length=30
+    )
+    #: A fixed seed repeats a run; unset, every run looks a little different.
+    seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
 
 
 class RenderRequest(Schema):
@@ -232,17 +253,37 @@ class TakeOut(Out):
     content_url: str
 
 
+class SceneClipOut(Out):
+    asset_id: str
+    #: The picture this clip was made from.
+    picture_asset_id: str | None
+    action: str
+    seconds: float
+    seed: int | None
+    status: str
+    content_url: str
+
+
 class SceneTakesOut(Out):
     scene: int
     visual: str
+    #: What moves in this scene, when it becomes a clip.
+    action: str
     #: The take the video will use (the chosen one, else the first approved take).
     chosen: str | None
     takes: list[TakeOut]
+    #: The clip that plays instead of the picture (none: the picture, with a camera move).
+    chosen_clip: str | None
+    clips: list[SceneClipOut]
+    #: A clip is being made, or waits for the operator's approval or review.
+    clip_on_its_way: bool
 
 
 class TakeChoices(Schema):
     #: Scene number (from 1) -> the asset id of the take to use.
-    choices: dict[str, str] = Field(max_length=30)
+    choices: dict[str, str] = Field(default_factory=dict, max_length=30)
+    #: Scene number -> the clip to play; null: show the still picture instead.
+    clips: dict[str, str | None] = Field(default_factory=dict, max_length=30)
 
 
 class ProductionOut(Out):
@@ -254,6 +295,8 @@ class ProductionOut(Out):
     settings: dict[str, Any]
     narration_job_id: str | None
     image_job_ids: list[str]
+    #: The jobs that turned scenes into clips, oldest first (ADR-037).
+    clip_job_ids: list[str]
     render_job_id: str | None
     created_by: str
     created_at: datetime

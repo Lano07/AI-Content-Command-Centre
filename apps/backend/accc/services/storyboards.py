@@ -8,13 +8,14 @@ before narration and images are made from it.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from accc.database.models import Approval, Storyboard
 from accc.domain.actors import Actor
-from accc.domain.enums import ApprovalAction, CheckSeverity, DraftStatus
+from accc.domain.enums import ApprovalAction, CheckSeverity, DraftStatus, ImageSource
 from accc.domain.originality import Finding
 from accc.domain.writing import (
     SCENES_PER_IMAGE_JOB,
@@ -34,6 +35,8 @@ from accc.services.scripts import current_script, profile_number
 SHORTEST_SCENE_SECONDS = 1.5
 #: A picture held longer than this slows a Short down.
 LONGEST_SCENE_SECONDS = 4.5
+#: A moving scene holds attention longer, but a clip has only about this much movement in it.
+LONGEST_MOVING_SCENE_SECONDS = 5.0
 
 
 def list_storyboards(session: Session, project_id: str) -> list[Storyboard]:
@@ -58,8 +61,18 @@ def current_storyboard(session: Session, project_id: str) -> Storyboard | None:
     return found if isinstance(found, Storyboard) else None
 
 
+def scenes_move(profile: dict[str, Any]) -> bool:
+    """Whether a channel's pictures become clips before the render, unless asked otherwise."""
+    return profile.get("moving_scenes") is not False
+
+
 def _findings(
-    data: StoryboardCreate, counts: list[int], speed: float, *, episode: bool = False
+    data: StoryboardCreate,
+    counts: list[int],
+    speed: float,
+    *,
+    episode: bool = False,
+    moving: bool = False,
 ) -> list[Finding]:
     findings: list[Finding] = []
     visuals = [" ".join(scene.visual.lower().split()) for scene in data.scenes]
@@ -85,18 +98,34 @@ def _findings(
                 f"scenes {', '.join(brief)} last under {SHORTEST_SCENE_SECONDS}s each",
             )
         )
+    longest = LONGEST_MOVING_SCENE_SECONDS if moving else LONGEST_SCENE_SECONDS
     long = [
         str(i + 1)
         for i, count in enumerate(counts)
-        if estimate_seconds(count, speed) > LONGEST_SCENE_SECONDS and not episode
+        if estimate_seconds(count, speed) > longest and not episode
     ]
     if long:
+        advice = (
+            "a clip has about 5 seconds of movement in it, so a longer scene plays slower"
+            if moving
+            else "Shorts feel livelier at 2-3 seconds a picture"
+        )
         findings.append(
             Finding(
                 "long_scenes",
                 CheckSeverity.NOTICE,
-                f"scenes {', '.join(long)} last over {LONGEST_SCENE_SECONDS:.0f}s each; Shorts "
-                "feel livelier at 2-3 seconds a picture: consider splitting them",
+                f"scenes {', '.join(long)} last over {longest:g}s each; {advice}: "
+                "consider splitting them",
+            )
+        )
+    unsaid = [str(i + 1) for i, scene in enumerate(data.scenes) if not scene.action.strip()]
+    if moving and unsaid:
+        findings.append(
+            Finding(
+                "no_action",
+                CheckSeverity.NOTICE,
+                f"scenes {', '.join(unsaid)} do not say what moves in them ('action'): their "
+                "clips would move only a little",
             )
         )
     jobs = math.ceil(len(data.scenes) / SCENES_PER_IMAGE_JOB)
@@ -139,10 +168,14 @@ def create_storyboard(
             problems=problems,
         )
     counts = scene_word_counts(narrations)
-    speed = profile_number(project.channel.profile or {}, "speed", 1.0)
+    profile = project.channel.profile or {}
+    speed = profile_number(profile, "speed", 1.0)
     cast = characters.resolve_cast(session, project, data.scenes)
     episode = any(entry["speaker"] or entry["cast"] for entry in cast)
-    findings = _findings(data, counts, speed, episode=episode)
+    moving = scenes_move(profile) and not episode
+    if profile.get("image_source") == ImageSource.PLACEHOLDER:
+        moving = False
+    findings = _findings(data, counts, speed, episode=episode, moving=moving)
 
     version = drafts.next_version(session, Storyboard, project.id)
     replaced = drafts.supersede_pending(session, Storyboard, project.id, f"storyboard v{version}")
@@ -153,6 +186,7 @@ def create_storyboard(
             "notes": scene.notes,
             "words": n,
             "motion": scene.motion,
+            "action": scene.action.strip(),
             **entry,
         }
         for scene, n, entry in zip(data.scenes, counts, cast, strict=True)

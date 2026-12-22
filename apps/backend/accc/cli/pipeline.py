@@ -226,6 +226,8 @@ def _render_storyboard(d: dict[str, Any]) -> None:
         typer.echo(f"style: {d['style']}")
     for number, scene in enumerate(d["scenes"], start=1):
         typer.echo(f"\n{number}. {scene['narration']}\n   picture: {scene['visual']}")
+        if scene.get("action"):
+            typer.echo(f"   moves: {scene['action']}")
     if d["checks"]:
         typer.echo("\nchecks:")
         _checks(d["checks"])
@@ -240,7 +242,8 @@ def storyboards_create(
 ) -> None:
     """Write a new storyboard version from a JSON file: style, negative_prompt, scenes.
 
-    scenes: [{"narration": "the script's own words", "visual": "the picture", "notes": ""}]
+    scenes: [{"narration": "the script's own words", "visual": "the picture",
+              "action": "what moves in it", "motion": "push_in", "notes": ""}]
     """
     with api(server) as client:
         data = client.post(f"/projects/{project}/storyboards", read_json(file))
@@ -313,6 +316,8 @@ def _render_production(d: dict[str, Any]) -> None:
     typer.echo(f"production {d['id']}  [{d['stage']}] {d['stage_message']}")
     typer.echo(f"images: {d['image_source']}  narration job: {d['narration_job_id']}")
     typer.echo(f"image jobs: {', '.join(d['image_job_ids'])}")
+    if d.get("clip_job_ids"):
+        typer.echo(f"clip jobs: {', '.join(d['clip_job_ids'])}")
     if d["render_job_id"]:
         typer.echo(f"render job: {d['render_job_id']}")
 
@@ -327,11 +332,24 @@ def storyboards_produce(
     voice: Annotated[str | None, typer.Option(help="Kokoro voice (default: profile)")] = None,
     speed: Annotated[float | None, typer.Option(help="Narration speed 0.5-2.0")] = None,
     music: Annotated[str | None, typer.Option(help="Music file of the project (asset id)")] = None,
+    moving: Annotated[
+        bool | None,
+        typer.Option(
+            "--moving/--still",
+            help="Bring the pictures to life before the render (default: profile, else yes)",
+        ),
+    ] = None,
     as_json: JsonFlag = False,
     server: ServerOption = None,
 ) -> None:
     """Create the narration and image jobs of an approved storyboard (each waits for approval)."""
-    body = {"images": images, "voice": voice, "speed": speed, "music_asset_id": music}
+    body = {
+        "images": images,
+        "voice": voice,
+        "speed": speed,
+        "music_asset_id": music,
+        "moving_scenes": moving,
+    }
     with api(server) as client:
         data = client.post(
             f"/storyboards/{storyboard_id}/produce",
@@ -368,7 +386,7 @@ def productions_render(
     as_json: JsonFlag = False,
     server: ServerOption = None,
 ) -> None:
-    """Create the video job from the approved narration and images (it waits for approval).
+    """Create the video job from the approved narration, images and clips (it waits for approval).
 
     Style options override the channel profile for this video.
     """
@@ -387,6 +405,59 @@ def productions_render(
     _emit(data, as_json, _render_production)
 
 
+def _scene_numbers(text: str) -> list[int]:
+    """``"1,3-5"`` -> [1, 3, 4, 5]."""
+    numbers: set[int] = set()
+    for part in text.split(","):
+        first, dash, last = part.strip().partition("-")
+        if not first.strip().isdigit() or (dash and not last.strip().isdigit()):
+            fail(f"--scenes expects numbers like 1,3-5, got {text!r}")
+        numbers.update(range(int(first), int(last or first) + 1))
+    if not numbers:
+        fail(f"--scenes expects numbers like 1,3-5, got {text!r}")
+    return sorted(numbers)
+
+
+def _by_scene(option: str, items: list[str] | None, what: str) -> dict[str, str]:
+    """Repeated ``SCENE=VALUE`` options as a dictionary."""
+    values: dict[str, str] = {}
+    for item in items or []:
+        scene, _, value = item.partition("=")
+        if not scene.strip().isdigit() or not value.strip():
+            fail(f"{option} expects SCENE={what}, got {item!r}")
+        values[scene.strip()] = value.strip()
+    return values
+
+
+@productions_app.command("animate")
+def productions_animate(
+    production_id: str,
+    scenes: Annotated[
+        str | None,
+        typer.Option(help="Which scenes, like 1,3-5 (default: every scene without a clip)"),
+    ] = None,
+    action: Annotated[
+        list[str] | None,
+        typer.Option("--action", help='SCENE="what moves": instead of the storyboard\'s action'),
+    ] = None,
+    seed: Annotated[int | None, typer.Option(help="Repeat a run exactly (default: random)")] = None,
+    as_json: JsonFlag = False,
+    server: ServerOption = None,
+) -> None:
+    """Bring scenes to life: turn their pictures into video clips (each job waits for approval).
+
+    Try one scene first: clips use a good part of the week's free Kaggle GPU time.
+    """
+    body: dict[str, Any] = {"actions": _by_scene("--action", action, '"what moves"')}
+    if scenes:
+        body["scenes"] = _scene_numbers(scenes)
+    if seed is not None:
+        body["seed"] = seed
+    with api(server) as client:
+        data = client.post(f"/productions/{production_id}/animate", body)
+    _emit(data, as_json, _render_production)
+
+
 @productions_app.command("takes")
 def productions_takes(
     production_id: str,
@@ -394,20 +465,26 @@ def productions_takes(
         list[str] | None,
         typer.Option("--choose", help="SCENE=ASSET_ID: the take a scene uses (repeatable)"),
     ] = None,
+    clip: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--clip",
+            help="SCENE=ASSET_ID: the clip a scene plays; SCENE=still: its picture (repeatable)",
+        ),
+    ] = None,
     as_json: JsonFlag = False,
     server: ServerOption = None,
 ) -> None:
-    """Show every take of every scene, or choose which take a scene uses."""
-    choices: dict[str, str] = {}
-    for item in choose or []:
-        scene, _, asset = item.partition("=")
-        if not scene.strip().isdigit() or not asset.strip():
-            fail(f"--choose expects SCENE=ASSET_ID, got {item!r}")
-        choices[scene.strip()] = asset.strip()
+    """Show every take and clip of every scene, or choose which ones the video uses."""
+    choices = _by_scene("--choose", choose, "ASSET_ID")
+    clips = {
+        scene: None if value == "still" else value
+        for scene, value in _by_scene("--clip", clip, "ASSET_ID or SCENE=still").items()
+    }
     path = f"/productions/{production_id}/takes"
     with api(server) as client:
-        if choices:
-            data = client.request("PUT", path, json={"choices": choices})
+        if choices or clips:
+            data = client.request("PUT", path, json={"choices": choices, "clips": clips})
         else:
             data = client.get(path)
 
@@ -417,6 +494,12 @@ def productions_takes(
             for take in row["takes"]:
                 mark = "*" if take["asset_id"] == row["chosen"] else " "
                 typer.echo(f"  {mark} take {take['take']}  {take['asset_id']}  [{take['status']}]")
+            for made in row["clips"]:
+                mark = "*" if made["asset_id"] == row["chosen_clip"] else " "
+                typer.echo(
+                    f"  {mark} clip {made['seconds']:.1f}s  {made['asset_id']}  "
+                    f"[{made['status']}]  {made['action']}"
+                )
 
     _emit(data, as_json, render)
 
@@ -424,20 +507,26 @@ def productions_takes(
 #: Stages where nothing more happens until someone acts on a problem.
 PROBLEMS = {
     "blocked",
+    "clips_failed",
     "failed",
     "render_failed",
     "results_rejected",
     "video_rejected",
     "superseded",
 }
-TARGETS = {"ready": {"ready_to_render"}, "video": {"video_review", "done"}, "done": {"done"}}
+TARGETS = {
+    # ready_to_animate: the pictures can be brought to life, or rendered as they are.
+    "ready": {"ready_to_render", "ready_to_animate"},
+    "video": {"video_review", "done"},
+    "done": {"done"},
+}
 
 
 @productions_app.command("wait")
 def productions_wait(
     production_id: str,
     until: Annotated[
-        str, typer.Option(help="ready (to render) | video (to review) | done")
+        str, typer.Option(help="ready (for clips or the render) | video (to review) | done")
     ] = "ready",
     timeout: Timeout = 540,
     interval: Interval = 5,

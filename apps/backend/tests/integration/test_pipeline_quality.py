@@ -108,7 +108,7 @@ def test_takes_are_chosen_per_scene_and_rendered_with_style(flow) -> None:  # ty
         f"/api/productions/{production['id']}/render", json={"grade": "cinematic"}
     ).json()
     job = flow.get_job(rendered["render_job_id"])
-    assert job["workflow_id"] == "editing.vertical-short@3"
+    assert job["workflow_id"] == "editing.vertical-short@4"
     images = [item["asset_id"] for item in job["inputs"] if item["role"] == "images"]
     assert images == [scenes[0]["takes"][0]["asset_id"], second]
     params = job["parameters"]
@@ -139,9 +139,26 @@ def test_long_scenes_get_a_pacing_notice(flow) -> None:  # type: ignore[no-untyp
     project = started_project(flow)
     long_text = " ".join(["word"] * 20) + "."
     approved_script(flow, project["id"], long_text)
-    board = flow.agent.post(
-        f"/api/projects/{project['id']}/storyboards",
-        json={"scenes": [{"narration": long_text, "visual": "one long shot"}]},
-    ).json()
-    codes = [c["code"] for c in board["checks"]]
-    assert "long_scenes" in codes and board["scenes"][0]["motion"] == "auto"
+
+    def checks(**scene: str) -> dict[str, str]:
+        board = flow.agent.post(
+            f"/api/projects/{project['id']}/storyboards",
+            json={"scenes": [{"narration": long_text, "visual": "one long shot", **scene}]},
+        ).json()
+        assert board["scenes"][0]["motion"] == "auto"
+        return {c["code"]: c["message"] for c in board["checks"]}
+
+    # Scenes that will move (the default for Shorts): a clip has about 5 seconds in it, and
+    # what moves should be said.
+    moving = checks()
+    assert set(moving) == {"long_scenes", "no_action"}
+    assert "over 5s" in moving["long_scenes"] and "plays slower" in moving["long_scenes"]
+    assert set(checks(action="the grass sways")) == {"long_scenes"}
+
+    # Still pictures: shorter scenes, and nothing to say about movement.
+    channel = flow.operator.get("/api/channels").json()[0]
+    still = {"profile": {**channel["profile"], "moving_scenes": False}}
+    assert flow.operator.patch(f"/api/channels/{channel['id']}", json=still).status_code == 200
+    pictures = checks()
+    assert set(pictures) == {"long_scenes"}
+    assert "over 4.5s" in pictures["long_scenes"] and "2-3 seconds" in pictures["long_scenes"]
