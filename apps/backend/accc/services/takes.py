@@ -258,32 +258,40 @@ def choose_takes(
     choices = dict(production.settings.get("choices") or {})
     clip_choices = dict(production.settings.get("clip_choices") or {})
 
-    def approved(key: str, asset_id: str, candidates: dict[int, list[Asset]], what: str) -> str:
+    def number(key: str) -> int:
         scene = int(key) if key.isdigit() else 0
         if scene not in by_scene:
             raise Invalid(f"there is no scene {key!r} in this storyboard", code="invalid_choice")
-        match = [a for a in candidates.get(scene, []) if a.id == asset_id]
+        return scene
+
+    def approved(scene: int, asset_id: str, candidates: list[Asset], what: str) -> Asset:
+        match = [a for a in candidates if a.id == asset_id]
         if not match or match[0].status != AssetStatus.APPROVED:
             raise Invalid(
                 f"{asset_id} is not an approved {what} of scene {scene}", code="invalid_choice"
             )
-        return str(scene)
+        return match[0]
 
     for key, asset_id in data.choices.items():
-        scene = approved(key, asset_id, by_scene, "take")
-        if choices.get(scene) != asset_id:
-            clip_choices.pop(scene, None)  # another picture: its own clip plays, if it has one
-        choices[scene] = asset_id
+        scene = number(key)
+        approved(scene, asset_id, by_scene[scene], "take")
+        if choices.get(str(scene)) != asset_id:
+            clip_choices.pop(str(scene), None)  # another picture: its own clip plays, if any
+        choices[str(scene)] = asset_id
+    production.settings = {**production.settings, "choices": choices}
     for key, clip_id in data.clips.items():
-        if clip_id is None:
-            if not key.isdigit() or int(key) not in by_scene:
+        scene = number(key)
+        if clip_id is not None:
+            clip = approved(scene, clip_id, clips.get(scene, []), "clip")
+            picture = chosen_take(production, scene, by_scene[scene])
+            if picture is None or picture_of(session, clip) != picture.id:
                 raise Invalid(
-                    f"there is no scene {key!r} in this storyboard", code="invalid_choice"
+                    f"that clip was made from another picture of scene {scene}: choose that take "
+                    "too",
+                    code="invalid_choice",
                 )
-            clip_choices[str(int(key))] = None
-            continue
-        clip_choices[approved(key, clip_id, clips, "clip")] = clip_id
-    production.settings = {**production.settings, "choices": choices, "clip_choices": clip_choices}
+        clip_choices[str(scene)] = clip_id
+    production.settings = {**production.settings, "clip_choices": clip_choices}
     audit.record(
         session,
         actor,

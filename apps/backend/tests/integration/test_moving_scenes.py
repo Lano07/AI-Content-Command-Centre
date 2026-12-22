@@ -196,8 +196,27 @@ def test_a_scene_can_keep_its_picture_or_change_it(flow) -> None:  # type: ignor
     job_id = flow.agent.post(f"{made['url']}/render", json={}).json()["render_job_id"]
     assert flow.get_job(job_id)["parameters"]["scene_clips"] == [1, 0]
 
-    for wrong in ({"clips": {"9": None}}, {"clips": {"2": clip}}, {"choices": {"0": other}}):
+    old_clip = before[1]["clips"][0]["asset_id"]  # made from the take that is no longer used
+    for wrong in (
+        {"clips": {"9": None}},
+        {"clips": {"2": clip}},
+        {"clips": {"2": old_clip}},
+        {"choices": {"0": other}},
+    ):
         assert refusal(flow.agent.put(url, json=wrong)) == "invalid_choice"
+    assert flow.agent.get(url).json() == after  # a refused choice changes nothing
+
+
+def test_a_clip_is_chosen_together_with_its_picture(flow) -> None:  # type: ignore[no-untyped-def]
+    made = animated_production(flow)
+    url = f"{made['url']}/takes"
+    scene = flow.agent.get(url).json()[1]
+    first, other = (take["asset_id"] for take in scene["takes"])
+    clip = scene["clips"][0]["asset_id"]
+    flow.agent.put(url, json={"choices": {"2": other}})
+    both = {"choices": {"2": first}, "clips": {"2": clip}}
+    scene = flow.agent.put(url, json=both).json()[1]
+    assert (scene["chosen"], scene["chosen_clip"]) == (first, clip)
 
 
 def test_a_scene_made_again_plays_its_newest_clip(flow) -> None:  # type: ignore[no-untyped-def]

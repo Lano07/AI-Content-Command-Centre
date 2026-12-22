@@ -443,7 +443,11 @@ def test_scene_images_come_back_from_kaggle(
     pushed = json.loads((state / "state.json").read_text(encoding="utf-8"))
     assert pushed["metadata"]["is_private"] == "true"  # the notebook on Kaggle is private
     assert pushed["job"]["prompts"][0].startswith("a red fox at the treeline, ")
-    assert approve_everything_pending(centre) == 1  # its review: leave a clean queue
+    # Decide its own review, so the tests that count the waiting approvals can run after it.
+    (review,) = centre.operator.get(
+        "/api/approvals", params={"subject_id": job["id"], "status": "pending"}
+    ).json()
+    centre.approve(review["id"])
 
 
 # -- Milestone 4: the production pipeline through the agent's CLI --------------------------
