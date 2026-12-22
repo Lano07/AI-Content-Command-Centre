@@ -179,6 +179,23 @@ def scratch() -> Path:
 
 
 FETCHED: dict[str, Path] = {}
+#: Seconds to wait before a download that broke off is tried again.
+WAITS = (20, 60, 180)
+
+
+def persistently(download: Callable[[], str]) -> Path:
+    """Run a download. After a passing network problem it goes on where it stopped: the run
+    has a lot to lose. A file that is not there is reported at once."""
+    for wait in WAITS:
+        try:
+            return Path(download())
+        except Exception as error:
+            code = getattr(getattr(error, "response", None), "status_code", None)
+            if code in (401, 403, 404):
+                raise
+            note(download=f"again in {wait}s: {type(error).__name__}: {error}"[:300])
+        time.sleep(wait)
+    return Path(download())
 
 
 def fetch(name: str) -> Path:
@@ -198,9 +215,9 @@ def fetch(name: str) -> Path:
     started = time.time()
     where = {"repo_id": part["repo"], "revision": part["revision"], "local_dir": folder}
     if "file" in part:
-        path = Path(hf_hub_download(filename=part["file"], **where))
+        path = persistently(lambda: hf_hub_download(filename=part["file"], **where))
     else:
-        path = Path(snapshot_download(allow_patterns=part["files"], **where))
+        path = persistently(lambda: snapshot_download(allow_patterns=part["files"], **where))
     note(downloaded=name, seconds=round(time.time() - started))
     FETCHED[name] = path
     return path
@@ -261,17 +278,43 @@ def encode_texts(texts: list[str], devices: list, half: object) -> list:
     return read
 
 
-def load_vae(device: object) -> tuple:
+def load_vae(device: object, kind: object) -> tuple:
     """The part that turns pictures into the model's own format and back."""
     import torch
     from diffusers import AutoencoderKLWan
 
-    vae = AutoencoderKLWan.from_pretrained(fetch("base") / "vae", torch_dtype=torch.float32)
+    vae = AutoencoderKLWan.from_pretrained(fetch("base") / "vae", torch_dtype=kind)
     vae = vae.to(device).eval()
     shape = (1, -1, 1, 1, 1)
     mean = torch.tensor(vae.config.latents_mean, device=device).view(shape)
     std = torch.tensor(vae.config.latents_std, device=device).view(shape)
     return vae, mean, std
+
+
+def through_vae(vae: object, direction: str, value: object) -> object:
+    """``encode`` or ``decode``. On a GPU this starts in half precision: faster, with half the
+    memory. If the memory still runs out, or a number overflows, it works once more (and from
+    then on) in full precision, one tile of the picture at a time."""
+    import torch
+
+    def attempt() -> object:
+        answer = getattr(vae, direction)(value.to(vae.dtype))
+        return (answer.latent_dist.mode() if direction == "encode" else answer.sample).float()
+
+    problem = "a number overflowed"
+    try:
+        result = attempt()
+        if bool(torch.isfinite(result).all()):
+            return result
+    except RuntimeError as error:  # torch's "out of memory" is one of these
+        problem = str(error)
+    result = None  # out here, the failed attempt's memory can be given back
+    note(vae=f"{direction}: in tiles from now on ({problem})"[:300])
+    vae.clear_cache()
+    clear_memory()
+    vae.to(torch.float32)
+    vae.enable_tiling()
+    return attempt()
 
 
 def condition(vae: tuple, picture: bytes, frames: int, device: object) -> object:
@@ -289,7 +332,7 @@ def condition(vae: tuple, picture: bytes, frames: int, device: object) -> object
     video = torch.zeros(1, 3, frames, height, width, device=device)
     video[:, :, 0] = pixels.to(device)
     model, mean, std = vae
-    latents = (model.encode(video).latent_dist.mode() - mean) / std
+    latents = (through_vae(model, "encode", video) - mean) / std
     _, _, length, h, w = latents.shape
     mask = torch.zeros(1, 4, length, h, w, device=device)
     mask[:, :, 0] = 1
@@ -596,10 +639,9 @@ def finish(clip: dict, vae: tuple, finishers: tuple, device: object, half: objec
     enlarger, smoother = finishers
     width, height, fps = JOB["out_width"], JOB["out_height"], JOB["fps"]
     with torch.no_grad():
-        latents = clip["noise"].to(device)
-        video = model.decode(latents * std + mean, return_dict=False)[0][0]
-        made = video.permute(1, 0, 2, 3).float().add(1).div(2).clamp(0, 1).cpu()
-        del latents, video
+        video = through_vae(model, "decode", clip["noise"].to(device) * std + mean)[0]
+        made = video.permute(1, 0, 2, 3).add(1).div(2).clamp(0, 1).cpu()
+        del video
         decoded = time.time()
         # 1. Every frame at the video's full size.
         w, h, left, top = cover(made.shape[3], made.shape[2], width, height)
@@ -660,12 +702,12 @@ def finish(clip: dict, vae: tuple, finishers: tuple, device: object, half: objec
     note(scene=clip["scene"], saved=path.name, seconds=round(time.time() - started, 1))
 
 
-def finish_all(clips: list[dict], devices: list, half: object) -> None:
+def finish_all(clips: list[dict], devices: list, half: object, kind: object) -> None:
     waiting: queue.Queue = queue.Queue()
     for clip in clips:
         waiting.put(clip)
     # Loaded one after another here; the threads below only compute.
-    ready = [(device, load_vae(device), load_finishers(device, half)) for device in devices]
+    ready = [(device, load_vae(device, kind), load_finishers(device, half)) for device in devices]
 
     def work(device: object, vae: tuple, finishers: tuple) -> None:
         while True:
@@ -692,13 +734,13 @@ def finish_all(clips: list[dict], devices: list, half: object) -> None:
 # -- the run ------------------------------------------------------------------------------------
 
 
-def prepare(devices: list, half: object) -> list[dict]:
+def prepare(devices: list, half: object, kind: object) -> list[dict]:
     """Each scene's text, picture and starting noise, ready for the model."""
     import torch
 
     scenes = JOB["clips"]
     texts = encode_texts([scene["text"] for scene in scenes], devices, half)
-    vae = load_vae(devices[0])
+    vae = load_vae(devices[0], kind)
     channels = vae[0].config.z_dim
     seed = JOB.get("seed")
     seed = random.randint(0, 2**32 - 1) if seed is None else int(seed)  # noqa: S311 - not security
@@ -737,6 +779,7 @@ def run() -> None:
     devices = [torch.device("cuda", i) for i in range(min(2, count))] or [torch.device("cpu")]
     # The T4 has no fast bfloat16, so the GPU works in float16.
     half = getattr(torch, JOB.get("precision") or ("float16" if count else "bfloat16"))
+    kind = getattr(torch, JOB.get("vae_precision") or ("float16" if count else "float32"))
     REPORT["gpu"] = f"{len(devices)}x {torch.cuda.get_device_name(0)}" if count else "cpu"
     REPORT["versions"] = {
         "torch": torch.__version__,
@@ -754,11 +797,11 @@ def run() -> None:
         marks.append((name, time.time()))
 
     mark("prepare")
-    clips = prepare(devices, half)
+    clips = prepare(devices, half, kind)
     mark("movement")
     made = make_movement(clips, devices, half)
     mark("finish")
-    finish_all(made, devices, half)
+    finish_all(made, devices, half, kind)
     mark("end")
     if count:
         peak = max(torch.cuda.max_memory_allocated(i) for i in range(len(devices)))

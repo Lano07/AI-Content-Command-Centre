@@ -119,6 +119,93 @@ def test_problems_on_kaggle_are_named() -> None:
     assert script.classify(ValueError("boom")) == "failed"
 
 
+def test_a_download_that_breaks_off_goes_on(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    script = script_module()
+    waits: list[float] = []
+    monkeypatch.setattr(script.time, "sleep", waits.append)
+    answers: list[Any] = [ConnectionError("reset"), TimeoutError("slow"), "/models/high.gguf"]
+
+    def download() -> str:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    assert script.persistently(download) == Path("/models/high.gguf")
+    assert waits == [20, 60]
+    answers[:] = [ConnectionError(str(n)) for n in range(9)]
+    with pytest.raises(ConnectionError, match="3"):  # the fourth try is the last
+        script.persistently(download)
+    missing = OSError("404 not found")
+    missing.response = types.SimpleNamespace(status_code=404)  # type: ignore[attr-defined]
+    answers[:], waits[:] = [missing], []
+    with pytest.raises(OSError, match="404"):
+        script.persistently(download)
+    assert waits == []
+
+
+class FakeNumbers:
+    """Just enough of a torch tensor for ``through_vae``."""
+
+    def __init__(self, finite: bool = True) -> None:
+        self.finite = finite
+
+    def to(self, _kind: str) -> FakeNumbers:
+        return self
+
+    def float(self) -> FakeNumbers:
+        return self
+
+    def all(self) -> bool:
+        return self.finite
+
+
+class FakeVae:
+    """A VAE that only manages in full precision, tile by tile, if ``trouble`` says so."""
+
+    def __init__(self, trouble: str) -> None:
+        self.trouble, self.dtype, self.tiled, self.calls = trouble, "float16", False, 0
+
+    def to(self, kind: str) -> None:
+        self.dtype = kind
+
+    def enable_tiling(self) -> None:
+        self.tiled = True
+
+    def clear_cache(self) -> None:
+        pass
+
+    def decode(self, _value: FakeNumbers) -> types.SimpleNamespace:
+        self.calls += 1
+        careful = self.tiled and self.dtype == "float32"
+        if self.trouble == "always" or (self.trouble == "memory" and not careful):
+            raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB")
+        return types.SimpleNamespace(sample=FakeNumbers(self.trouble != "overflow" or careful))
+
+
+@pytest.mark.parametrize(
+    ("trouble", "calls", "tiled"), [("none", 1, False), ("memory", 2, True), ("overflow", 2, True)]
+)
+def test_the_frames_are_decoded_even_when_memory_is_short(
+    monkeypatch, trouble: str, calls: int, tiled: bool
+) -> None:  # type: ignore[no-untyped-def]
+    """Losing the clips at the very last step would waste the whole run."""
+    torch = types.SimpleNamespace(
+        float32="float32",
+        isfinite=lambda numbers: numbers,
+        cuda=types.SimpleNamespace(is_available=lambda: False),
+    )
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    script, vae = script_module(), FakeVae(trouble)
+    assert script.through_vae(vae, "decode", FakeNumbers()).finite
+    assert (vae.calls, vae.tiled) == (calls, tiled)
+    # Later clips start with what worked.
+    script.through_vae(vae, "decode", FakeNumbers())
+    assert vae.calls == calls + 1
+    with pytest.raises(RuntimeError, match="out of memory"):  # one clip lost, and it says why
+        script.through_vae(FakeVae("always"), "decode", FakeNumbers())
+
+
 # -- the handler on your computer --------------------------------------------------------------
 
 
@@ -315,7 +402,8 @@ def test_the_remote_script_makes_clips(clip_ctx, tmp_path: Path) -> None:  # typ
     job = build_job(ctx)
     models = tmp_path / "models"
     job.update(
-        packages=[], require_gpu=False, width=64, height=112, out_width=108, out_height=192,
+        packages=[], require_gpu=False, vae_precision="bfloat16",
+        width=64, height=112, out_width=108, out_height=192,
         models={
             "text": {"path": str(models / "text")},
             "base": {"path": str(models / "base")},

@@ -265,9 +265,11 @@ retried), and `kaggle_run_failed`, `kaggle_stale`, `kaggle_cli_failed`, `kaggle_
   (Real-ESRGAN); add the frames in between for 30 a second (RIFE); save H.264 files with BT.709 colours. Each model
   file is deleted once it is on the GPU, because the disk is small.
 - **One lost clip does not cost the others.** A clip that does not fit the GPU's memory is shortened by a third and
-  tried again; one that fails is reported and left out. `result.json` is written after every clip, and no clip is
-  started when too little time is left, so a run that is cut short still hands over what it made. The job's log and
-  metrics name the pictures without a clip.
+  tried again; one that fails is reported and left out. Turning the model's output into frames works in half precision,
+  and goes on in full precision, one tile of the picture at a time, if the memory runs out or a number overflows.
+  `result.json` is written after every clip, and no clip is started when too little time is left, so a run that is cut
+  short still hands over what it made. The job's log and metrics name the pictures without a clip.
+- **A download that breaks off goes on where it stopped** (up to three times, after 20, 60 and 180 seconds).
 - **A failed run is never repeated by itself**, because it may have used an hour of the week's GPU time: every failure
   is final (`kaggle_no_space` when the model files did not fit the disk), and you decide whether to run it again.
 - Every clip is checked before it is handed in: an MP4 header, H.264, and its real length measured with ffprobe.
