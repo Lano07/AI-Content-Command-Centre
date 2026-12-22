@@ -168,11 +168,14 @@ def check_provider(provider: ProviderFacts, today: date, max_age_days: int) -> P
             if provider.cost_class == CostClass.TRIAL
             else ("provider_disabled")
         )
-        message = (
-            f"trial provider '{provider.id}' needs an approved enable_trial_provider request"
-            if code == "provider_trial_not_approved"
-            else f"provider '{provider.id}' is disabled"
-        )
+        if code == "provider_trial_not_approved":
+            message = (
+                f"trial provider '{provider.id}' needs an approved enable_trial_provider request"
+            )
+        else:
+            message = f"provider '{provider.id}' is switched off"
+            if not reasons:  # nothing else stands in the way
+                message += " (the operator can switch it on on the Providers page)"
         reasons.append(PolicyReason(code, message))
     return PolicyDecision(tuple(reasons))
 

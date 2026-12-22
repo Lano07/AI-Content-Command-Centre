@@ -20,7 +20,7 @@ the wrong role gets `403` with the code `wrong_role`. Sessions last 12 hours (`A
 Errors raised by the command centre have one shape:
 
 ```json
-{"detail": {"code": "policy_denied", "message": "the policy refuses this job now", "reasons": [{"code": "provider_disabled", "message": "provider 'mock' is disabled"}]}}
+{"detail": {"code": "policy_denied", "message": "the policy refuses this job now", "reasons": [{"code": "provider_disabled", "message": "provider 'mock' is switched off (the operator can switch it on on the Providers page)"}]}}
 ```
 
 - `code` is stable and meant for programs; `message` is meant for people.
@@ -95,7 +95,7 @@ Errors raised by the command centre have one shape:
 | `GET`, `POST /api/projects/{id}/sources` | Research sources: `{url, title, publisher, accessed_on, excerpt, notes}`. |
 | `GET`, `POST /api/projects/{id}/scripts`; `GET /api/scripts/{id}` | Script versions: `{title, body, notes, claims: [{text, source_ids}]}`. A new version is checked and waits for review. |
 | `GET`, `POST /api/projects/{id}/storyboards`; `GET /api/storyboards/{id}` | Storyboard versions: `{script_id, style, negative_prompt, scenes: [{narration, visual, action, notes, motion, speaker, cast}], notes}`. `action` says what moves when the scene becomes a clip. In episodes, `speaker` is a character id and `cast` lists up to three `{character_id, pose, position, enter, scale, flip}`; each must be an approved character of the channel (`422 invalid_cast`). Scenes must be the approved script's exact words (`422 scenes_do_not_match_script` with `problems`). |
-| `POST /api/storyboards/{id}/produce` | `{images: "sdxl" \| "placeholder", voice, speed, music_asset_id, moving_scenes}`: create the narration and image jobs of an approved storyboard. `moving_scenes` (default: the channel profile, else true for SDXL Shorts) adds the clip step before the render. `201`, the production. |
+| `POST /api/storyboards/{id}/produce` | `{images: "sdxl" \| "placeholder", voice, speed, music_asset_id, moving_scenes}`: create the narration and image jobs of an approved storyboard. `moving_scenes` (default: the channel profile, else true for SDXL Shorts) adds the clip step before the render. It replaces the project's earlier production, whose jobs that still wait for approval are cancelled. `201`, the production. |
 | `GET /api/projects/{id}/productions`, `GET /api/productions/{id}` | Productions with their `stage` and `stage_message`. |
 | `GET /api/productions/{id}/takes` | Per scene: its pictures (`takes`, `chosen`), its `action`, its `clips` with the picture each was made from, the clip that plays (`chosen_clip`, null: the still picture) and `clip_on_its_way` (being made, or waiting for your approval or review). |
 | `PUT /api/productions/{id}/takes` | `{choices: {"3": asset_id}, clips: {"3": asset_id \| null}}`: which approved take a scene uses, and which clip plays (null: the still picture). Another take drops the old take's clip. `422 invalid_choice`. |

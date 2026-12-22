@@ -384,3 +384,63 @@ def test_clips_need_approved_narration(flow) -> None:  # type: ignore[no-untyped
     ).json()
     url = f"/api/productions/{production['id']}/animate"
     assert refusal(flow.agent.post(url, json={})) == "not_ready"
+
+
+# -- a provider that is switched off ------------------------------------------------------------
+
+SWITCHED_OFF = (
+    "provider 'kaggle-free' is switched off (the operator can switch it on on the Providers page)"
+)
+
+
+def switch_kaggle(flow: Any, on: bool) -> None:
+    done = flow.operator.patch("/api/providers/kaggle-free", json={"enabled": on})
+    assert done.status_code == 200, done.text
+
+
+def test_producing_while_kaggle_is_off_says_what_to_do(flow) -> None:  # type: ignore[no-untyped-def]
+    made = sdxl_project(flow, {"takes": 2})
+    url = f"/api/storyboards/{made['storyboard']['id']}/produce"
+    switch_kaggle(flow, False)
+    first = flow.agent.post(url, json={"images": "sdxl"}).json()
+    assert (first["stage"], first["stage_message"]) == (
+        "blocked",
+        f"1 job(s) refused: {SWITCHED_OFF}. Put that right, then produce again",
+    )
+
+    switch_kaggle(flow, True)
+    second = flow.agent.post(url, json={"images": "sdxl"}).json()
+    assert second["stage"] == "awaiting_approval"
+    # Only the new production asks for approval: the first one's narration was withdrawn.
+    old = flow.get_job(first["narration_job_id"])
+    assert (old["status"], old["cancel_reason"]) == ("cancelled", "replaced by a newer production")
+    waiting = flow.operator.get("/api/approvals", params={"status": "pending"}).json()
+    assert sorted(a["subject_id"] for a in waiting) == sorted(
+        [second["narration_job_id"], *second["image_job_ids"]]
+    )
+
+
+def test_a_replaced_production_keeps_its_finished_work(flow) -> None:  # type: ignore[no-untyped-def]
+    made = ready_production(flow)
+    clip_job = animate(flow, made)["clip_job_ids"][0]
+    flow.agent.post(f"/api/storyboards/{made['storyboard']['id']}/produce", json={"images": "sdxl"})
+    assert flow.get_job(clip_job)["status"] == "cancelled"
+    assert flow.get_job(made["production"]["narration_job_id"])["status"] == "completed"
+
+
+def test_clips_and_renders_say_why_they_were_refused(flow) -> None:  # type: ignore[no-untyped-def]
+    made = ready_production(flow)
+    switch_kaggle(flow, False)
+    animate(flow, made)
+    assert stage(flow, made) == (
+        "clips_failed",
+        f"no clip was made for scene(s) 1, 2: {SWITCHED_OFF}. Put that right and bring them to "
+        "life again, or render the video with their pictures",
+    )
+    # The still pictures are the way out, unless rendering itself is switched off.
+    flow.operator.patch("/api/providers/local-cpu", json={"enabled": False})
+    assert flow.agent.post(f"{made['url']}/render", json={}).status_code == 200
+    assert stage(flow, made) == (
+        "render_failed",
+        f"the render was refused: {SWITCHED_OFF.replace('kaggle-free', 'local-cpu')}",
+    )

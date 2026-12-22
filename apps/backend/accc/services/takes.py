@@ -22,6 +22,7 @@ from accc.domain.writing import SCENES_PER_IMAGE_JOB, chunks
 from accc.schemas.pipeline import SceneClipOut, SceneTakesOut, TakeChoices, TakeOut
 from accc.services import audit
 from accc.services.errors import Conflict, Invalid
+from accc.services.jobs import refusal
 from accc.services.storyboards import get_storyboard
 
 # -- pictures --------------------------------------------------------------------------------
@@ -181,15 +182,17 @@ def clip_stage(session: Session, production: Production) -> tuple[str, str] | No
     )
     if stopped:
         listed = ", ".join(map(str, stopped))
-        refused = all(last[scene].status == JobStatus.BLOCKED_BY_POLICY for scene in stopped)
+        jobs = [last[scene] for scene in stopped]
+        if all(job.status == JobStatus.BLOCKED_BY_POLICY for job in jobs):
+            return (
+                "clips_failed",
+                f"no clip was made for scene(s) {listed}: {refusal(jobs)}. Put that right and "
+                "bring them to life again, or render the video with their pictures",
+            )
         return (
             "clips_failed",
-            (
-                f"the policy refused the clip job for scene(s) {listed} (the job says why)"
-                if refused
-                else f"no clip was made for scene(s) {listed}"
-            )
-            + ": bring them to life again, or render the video with their pictures",
+            f"no clip was made for scene(s) {listed}: bring them to life again, or render the "
+            "video with their pictures",
         )
     return None
 

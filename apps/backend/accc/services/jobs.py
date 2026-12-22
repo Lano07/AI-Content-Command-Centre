@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import func, select
@@ -103,6 +104,11 @@ def _reasons(decision: PolicyDecision) -> tuple[list[dict[str, str]], list[dict[
         [r.to_dict() for r in decision.reasons],
         [w.to_dict() for w in decision.warnings],
     )
+
+
+def refusal(jobs: Iterable[Job]) -> str:
+    """Why the policy refused these jobs, each reason once."""
+    return "; ".join(dict.fromkeys(str(r["message"]) for job in jobs for r in job.policy_reasons))
 
 
 def block_by_policy(

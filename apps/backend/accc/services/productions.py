@@ -36,7 +36,7 @@ from accc.schemas.core import JobCreate, JobInputIn
 from accc.schemas.pipeline import ProduceRequest, ProductionOut, RenderRequest
 from accc.services import audit, characters, takes
 from accc.services.errors import Conflict, Invalid, NotFound
-from accc.services.jobs import create_job
+from accc.services.jobs import cancel_job, create_job, refusal
 from accc.services.projects import get_project
 from accc.services.runtime import Runtime
 from accc.services.scripts import current_script, profile_number
@@ -251,6 +251,7 @@ def produce(
     for older in list_productions(session, project.id):
         if older.status == ProductionStatus.ACTIVE:
             older.status = ProductionStatus.SUPERSEDED
+            _close_requests(session, runtime, actor, older)
     production = Production(
         id=new_id("prd"),
         project_id=project.id,
@@ -294,6 +295,22 @@ def produce(
         },
     )
     return production
+
+
+def _close_requests(
+    session: Session, runtime: Runtime, actor: Actor, production: Production
+) -> None:
+    """A replaced production's jobs that still wait for approval have no purpose any more."""
+    job_ids = [
+        production.narration_job_id,
+        *production.image_job_ids,
+        *(job_id for job_id, _ in takes.clip_jobs(production)),
+        production.render_job_id,
+    ]
+    for job_id in job_ids:
+        job = session.get(Job, job_id) if job_id else None
+        if job is not None and job.status == JobStatus.AWAITING_APPROVAL:
+            cancel_job(session, runtime, actor, job.id, "replaced by a newer production")
 
 
 def _dialogue_lines(
@@ -552,7 +569,11 @@ def stage_of(session: Session, production: Production) -> tuple[str, str]:
     ]
     blocked = [job for job in jobs if job.status == JobStatus.BLOCKED_BY_POLICY]
     if blocked:
-        return "blocked", f"{len(blocked)} job(s) blocked by the spend or licence policy"
+        return (
+            "blocked",
+            f"{len(blocked)} job(s) refused: {refusal(blocked)}. "
+            "Put that right, then produce again",
+        )
     stopped = [job for job in jobs if job.status in (JobStatus.FAILED, JobStatus.CANCELLED)]
     if stopped:
         return "failed", f"{len(stopped)} job(s) failed or were cancelled: produce again"
@@ -602,6 +623,8 @@ def _render_stage(session: Session, job: Job) -> tuple[str, str]:
         return "render_approval", "the render waits for your approval"
     if job.status in ACTIVE:
         return "rendering", job.progress_message or "the video is being rendered"
+    if job.status == JobStatus.BLOCKED_BY_POLICY:
+        return "render_failed", f"the render was refused: {refusal([job])}"
     if job.status != JobStatus.COMPLETED:
         return "render_failed", f"the render {job.status}: {job.error_message or job.cancel_reason}"
     videos = _outputs_of(session, job.id, FINISHED_VIDEO_ROLE)

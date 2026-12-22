@@ -628,6 +628,11 @@ def tone_wav(seconds: float = 4.0, rate: int = 44100) -> bytes:
     reason="set ACCC_TEST_KOKORO_MODELS and run `uv run accc tools install` for the full pipeline",
 )
 def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: Path) -> None:
+    tools_env = {
+        **kaggle_env(centre, tmp_path),
+        "ACCC_TOOLS_DIR": str(REPO / "tools"),
+        "ACCC_MODELS_DIR": str(KOKORO_MODELS),
+    }
     made = draft_through_the_cli(centre, tmp_path, "Snow fox full")
     project = made["project"]
 
@@ -658,12 +663,6 @@ def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: 
         "storyboards", "produce", made["storyboard"]["id"], "--music", music["id"]
     )
     assert production["settings"]["moving_scenes"] is True
-
-    tools_env = {
-        **kaggle_env(centre, tmp_path),
-        "ACCC_TOOLS_DIR": str(REPO / "tools"),
-        "ACCC_MODELS_DIR": str(KOKORO_MODELS),
-    }
 
     def run_worker() -> None:
         result = subprocess.run(
