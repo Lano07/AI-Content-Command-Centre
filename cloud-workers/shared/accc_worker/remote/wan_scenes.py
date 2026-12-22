@@ -143,7 +143,7 @@ def time_is_up() -> bool:
 
 def classify(error: BaseException) -> str:
     text = f"{type(error).__name__}: {error}".lower()
-    if isinstance(error, NoSpace):
+    if isinstance(error, NoSpace) or "no space left" in text:
         return "no_space"
     if "out of memory" in text or "outofmemory" in text:
         return "out_of_memory"
@@ -178,20 +178,21 @@ def scratch() -> Path:
     return max(usable, key=lambda p: shutil.disk_usage(p).free) / "accc-models"
 
 
-FETCHED: dict[str, Path] = {}
+#: What was downloaded: the folder it was put in, and the path to load.
+FETCHED: dict[str, tuple[Path, Path]] = {}
 #: Seconds to wait before a download that broke off is tried again.
 WAITS = (20, 60, 180)
 
 
 def persistently(download: Callable[[], str]) -> Path:
     """Run a download. After a passing network problem it goes on where it stopped: the run
-    has a lot to lose. A file that is not there is reported at once."""
+    has a lot to lose. A file that is not there, or a full disk, is reported at once."""
     for wait in WAITS:
         try:
             return Path(download())
         except Exception as error:
             code = getattr(getattr(error, "response", None), "status_code", None)
-            if code in (401, 403, 404):
+            if code in (401, 403, 404) or classify(error) == "no_space":
                 raise
             note(download=f"again in {wait}s: {type(error).__name__}: {error}"[:300])
         time.sleep(wait)
@@ -204,7 +205,7 @@ def fetch(name: str) -> Path:
     if "path" in part:
         return Path(part["path"])
     if name in FETCHED:
-        return FETCHED[name]
+        return FETCHED[name][1]
     from huggingface_hub import hf_hub_download, snapshot_download
 
     folder = scratch() / name
@@ -219,13 +220,13 @@ def fetch(name: str) -> Path:
     else:
         path = persistently(lambda: snapshot_download(allow_patterns=part["files"], **where))
     note(downloaded=name, seconds=round(time.time() - started))
-    FETCHED[name] = path
+    FETCHED[name] = (folder, path)
     return path
 
 
 def discard(name: str) -> None:
-    if FETCHED.pop(name, None) is not None:
-        shutil.rmtree(scratch() / name, ignore_errors=True)
+    if name in FETCHED:
+        shutil.rmtree(FETCHED.pop(name)[0], ignore_errors=True)
 
 
 def clear_memory() -> None:

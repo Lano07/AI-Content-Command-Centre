@@ -145,6 +145,39 @@ def test_a_download_that_breaks_off_goes_on(monkeypatch) -> None:  # type: ignor
     assert waits == []
 
 
+def test_a_full_disk_is_reported_at_once(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    script = script_module()
+    waits: list[float] = []
+    monkeypatch.setattr(script.time, "sleep", waits.append)
+
+    def download() -> str:
+        raise RuntimeError("Data processing error: IO Error: No space left on device (os error 28)")
+
+    with pytest.raises(RuntimeError, match="No space left") as caught:
+        script.persistently(download)
+    assert waits == []  # trying again would not make room
+    assert script.classify(caught.value) == "no_space"
+
+
+def test_a_model_is_deleted_from_where_it_was_put(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    script = script_module(models={"high": {"repo": "a/b", "revision": "c", "file": "half.gguf"}})
+    # The roomiest disk is another one after a large download.
+    places = iter([tmp_path / "first", tmp_path / "second"])
+    monkeypatch.setattr(script, "scratch", lambda: next(places))
+
+    def download(*, filename: str, local_dir: Path, **_: Any) -> str:
+        (local_dir / filename).write_bytes(b"a large model")
+        return str(local_dir / filename)
+
+    hub = types.SimpleNamespace(hf_hub_download=download, snapshot_download=None)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    path = script.fetch("high")
+    assert path == tmp_path / "first" / "high" / "half.gguf"
+    assert script.fetch("high") == path  # not downloaded twice
+    script.discard("high")
+    assert not path.exists()
+
+
 class FakeNumbers:
     """Just enough of a torch tensor for ``through_vae``."""
 
