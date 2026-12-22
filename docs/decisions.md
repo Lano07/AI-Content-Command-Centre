@@ -708,7 +708,9 @@ states no charge, and its default quota needs no billing account.
 
 **Consequences.**
 - One Google Cloud project with a "Desktop app" OAuth client, created by the operator (docs/youtube-setup.md). Its
-  consent screen should be "In production": in "Testing" Google expires refresh tokens after 7 days.
+  consent screen stays in "Testing" with the operator as its test user, so Google ends the sign-in after 7 days and the
+  Channels page asks to connect again. (Update, 21 Dec 2026: "In production" avoids that, but Google now asks for a
+  public homepage and privacy policy first.)
 - Scheduling and public release stay manual (YouTube Studio). Thumbnails, playlists and captions upload are not done:
   each would need a wider scope.
 - Approval decisions, connections and every upload step are in the audit log.

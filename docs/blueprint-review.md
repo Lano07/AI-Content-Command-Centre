@@ -202,6 +202,8 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 
 - Refresh tokens for an OAuth app in "Testing" status expire after 7 days. For a personal tool the fix is to set the
   consent screen to "In production" (you will see an "unverified app" screen; limit 100 users) or to re-consent weekly.
+  Update, 21 Dec 2026: Google now asks for a homepage and a privacy policy page before an app can go to production, so
+  the set-up guide keeps the app in Testing and reconnects weekly.
 
 ### 4.5 Disclosure and audience fields exist — Medium
 
