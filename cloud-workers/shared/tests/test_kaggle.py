@@ -25,6 +25,7 @@ from accc_worker.handlers.kaggle import TEMPLATE, build_job, scene_images
 from accc_worker.kaggle import (
     MAX_PICK_UPS,
     kernel_metadata,
+    last_lines,
     parse_status,
     parse_version,
     render_script,
@@ -212,6 +213,29 @@ def test_failures_are_explained(kaggle_ctx, mode: str, error: type, code: str) -
     with pytest.raises(error) as info:
         scene_images(kaggle_ctx(mode))
     assert info.value.code == code
+
+
+def test_the_last_lines_of_a_runs_log() -> None:
+    pieces = [{"data": "one\n"}, {"data": "\r 10%|#\r 90%|###\n\nTrace"}, {"data": "back\n"}]
+    assert last_lines(json.dumps(pieces), 2) == [" 90%|###", "Traceback"]
+    assert last_lines("plain text\n\nof two lines\n") == ["plain text", "of two lines"]
+    assert last_lines('[{"data": "cut sho') == ['[{"data": "cut sho']
+    assert last_lines("") == []
+
+
+def test_a_failed_run_says_why_in_the_jobs_log(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = kaggle_ctx("crash")  # stopped by Kaggle before it could report anything itself
+    with pytest.raises(RetryableJobError, match="said last"):
+        scene_images(ctx)
+    assert (
+        ctx.log_tail()
+        .splitlines()[-1]
+        .endswith("on Kaggle: Your notebook tried to allocate more memory than is available.")
+    )
+    ctx = kaggle_ctx("remote_failed", attempt=2)
+    with pytest.raises(RetryableJobError, match="ValueError: boom"):
+        scene_images(ctx)
+    assert 'on Kaggle:   File "run.py", line 7, in work' in ctx.log_tail()
 
 
 def test_cancelling_stops_waiting_for_kaggle(kaggle_ctx, monkeypatch) -> None:  # type: ignore[no-untyped-def]

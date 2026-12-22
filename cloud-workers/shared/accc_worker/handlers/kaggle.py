@@ -21,7 +21,7 @@ from typing import Any
 
 from accc_worker.context import JobContext
 from accc_worker.errors import FatalJobError, JobError, RetryableJobError
-from accc_worker.kaggle import Kaggle, kernel_metadata, render_script
+from accc_worker.kaggle import Kaggle, kernel_metadata, last_lines, render_script
 from accc_worker.protocol import SAFE_FILENAME, ProducedFile
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "remote" / "sdxl_scenes.py"
@@ -119,6 +119,12 @@ def wait_for_result(
     failure: type[JobError] = RetryableJobError if try_again else FatalJobError
     poll = float(os.environ.get("ACCC_KAGGLE_POLL_SECONDS", "20"))
     started = time.monotonic()
+
+    def explain(folder: Path, trace: str = "") -> None:
+        """What the run said last goes into the job's log, so the job page shows why it failed."""
+        for line in last_lines(trace or kaggle.log_in(folder)):
+            ctx.log(f"on Kaggle: {line}")
+
     stale, last, checked, trouble = 0, "", 0, 0
     while True:
         ctx.sleep(poll)
@@ -156,8 +162,10 @@ def wait_for_result(
         )
         if not ours:
             if status == "error":
+                explain(folder)
                 raise failure(
-                    "the Kaggle run failed before reporting a result (its log on Kaggle shows why)",
+                    "the Kaggle run failed before reporting a result; the job's log shows what it "
+                    "said last",
                     code="kaggle_run_failed",
                 )
             stale += 1  # Kaggle still shows an earlier run: wait for ours
@@ -166,6 +174,7 @@ def wait_for_result(
             continue
         assert result is not None
         if not result.get("ok"):
+            explain(folder, str(result.get("trace") or ""))
             error = result.get("error") or {}
             code = str(error.get("code", "failed"))
             message = f"the Kaggle run failed: {error.get('message', 'no details')}"

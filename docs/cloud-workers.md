@@ -254,6 +254,9 @@ when the first one failed or was cancelled on Kaggle, or after it has gone back 
 download that fails is tried again every 20 seconds; after 45 failures in a row (15 minutes or more) the attempt ends
 with `kaggle_cli_failed`, and the next attempt picks the run up.
 
+**A failed run explains itself on the job page.** The job's log ends with the last 20 lines the run printed on Kaggle,
+so you rarely need to look at the notebook there.
+
 On Kaggle the script installs diffusers 0.43.0 with a constraint that keeps Kaggle's own torch, loads SDXL in fp16
 from `safetensors` files only, makes one image per scene, and writes `result.json` (or an error code: `out_of_memory`,
 `no_gpu`, `no_internet`, `install_failed` or `failed`). Failure codes on the worker: `kaggle_not_signed_in`,

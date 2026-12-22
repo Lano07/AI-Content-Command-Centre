@@ -342,6 +342,8 @@ def jobs_show(job_id: str, as_json: JsonFlag = False, server: ServerOption = Non
                     ("status", "STATUS", 15),
                 ],
             )
+        if d["log_tail"]:  # for a run that failed on Kaggle, this ends with what it said last
+            typer.echo(f"\nthe worker's log:\n{d['log_tail']}")
 
     _emit(data, as_json, render)
 

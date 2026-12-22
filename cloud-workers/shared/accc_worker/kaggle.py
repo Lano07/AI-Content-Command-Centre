@@ -39,6 +39,8 @@ MAX_SCRIPT_BYTES = 950_000
 _LINE = 120  # characters of base85 per line, so editors can still open the script
 #: How often a job goes back to a run it started, before it starts a new one after all.
 MAX_PICK_UPS = 3
+#: How much of a failed run's own log is shown on the job page.
+LAST_LINES = 20
 SIGN_IN_HINT = (
     "Kaggle is not signed in on this computer. Run the Kaggle CLI's `auth login` once "
     "(see `uv run accc tools check`), then retry the job"
@@ -116,6 +118,15 @@ def parse_version(text: str) -> int | None:
 def _signed_out(text: str) -> bool:
     lowered = text.lower()
     return "authentication required" in lowered or ("401" in lowered and "unauthorized" in lowered)
+
+
+def last_lines(log: str, count: int = LAST_LINES) -> list[str]:
+    """The last lines a run printed. Kaggle saves a log as a JSON list of pieces of text; of a
+    progress bar only the newest state counts."""
+    with suppress(ValueError, TypeError, KeyError):  # otherwise it is plain text, or cut short
+        log = "".join(str(piece["data"]) for piece in json.loads(log))
+    lines = [line.rstrip("\r").rsplit("\r", 1)[-1].rstrip() for line in log.split("\n")]
+    return [line for line in lines if line.strip()][-count:]
 
 
 class Kaggle:
@@ -212,3 +223,11 @@ class Kaggle:
     def output(self, destination: Path) -> None:
         destination.mkdir(parents=True, exist_ok=True)
         self._run("kaggle output", "kernels", "output", self.kernel, "-p", str(destination), "-o")
+
+    def log_in(self, folder: Path) -> str:
+        """The run's own log, which ``output`` saves next to the files the run made."""
+        try:
+            path = folder / f"{self.kernel.split('/', 1)[1]}.log"
+            return path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""

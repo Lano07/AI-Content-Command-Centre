@@ -93,7 +93,14 @@ def main(args: list[str]) -> int:
         job = state["job"]
         state["outputs"] = state.get("outputs", 0) + 1
         save(state)
-        if MODE == "crash":
+        if MODE == "crash":  # no result.json, only the log: a JSON list of pieces of text
+            pieces = [
+                ("stdout", '{"at": 3, "gpu": "2x Tesla T4"}\n'),
+                ("stderr", "\rLoading:  10%|#   \rLoading:  90%|### \n"),
+                ("stderr", "Your notebook tried to allocate more memory than is available.\n"),
+            ]
+            log = [{"stream_name": s, "time": 1.5, "data": text} for s, text in pieces]
+            (destination / f"{args[2].split('/')[1]}.log").write_text(json.dumps(log))
             return 0
         if MODE == "nothing_left" or (MODE == "flaky" and state["outputs"] == 1):
             print("404 Client Error: Not Found", file=sys.stderr)
@@ -111,6 +118,7 @@ def main(args: list[str]) -> int:
                 **_ids(job),
                 "ok": False,
                 "error": {"code": "failed", "message": "ValueError: boom"},
+                "trace": 'Traceback:\n  File "run.py", line 7, in work\nValueError: boom\n',
             }
         elif "poses" in job:  # a character pose sheet (Milestone 5)
             result = _pose_sheets(job, destination)
