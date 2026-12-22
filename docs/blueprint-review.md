@@ -287,6 +287,7 @@ Severity: **Critical** = would break the zero-spend rule or the design; **High**
 - Zero-spend enforced **in code**, deny-by-default provider allowlist.
 - Private-first publishing with separate public approval.
 - Mock provider first; one real free worker only after the mock workflow passes.
-- Image + voice + FFmpeg before large video models.
+- Image + voice + FFmpeg before large video models. (Video models came last, in Milestone 8, once a 14B model with an
+  open licence and a 4-step version could run on two free T4s: ADR-037.)
 - Migrations from day one; SQLite now, PostgreSQL possible later.
 - VODPulseClips stays separate; only a connector, later.

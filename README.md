@@ -4,13 +4,14 @@ A local control plane for making video content with AI, run by one person on a W
 Agents (Claude Code) and workers **request** work; you **approve** it in a dashboard. Only free tools and free
 tiers are used, and a policy in the code refuses anything paid.
 
-**Status: Milestones 5 and 6.** A whole entertainment Short from one request: you write what you want in the AI
-Studio, Claude Code researches it, writes the script and the storyboard, and produces it; SDXL makes the scene images on
-Kaggle's free GPUs, Kokoro narrates on your CPU, and FFmpeg renders a styled, checked 1080×1920 Short with music and
-with each picture on its own words. Kids channels make animated episodes with recurring characters who look the same
-every time and speak in their own voices. You approve every script, storyboard, character, job and video, after an
-editorial checklist, and then each upload to YouTube, which is always private until you publish it yourself in YouTube
-Studio. Every step is recorded. See the [implementation plan](docs/implementation-plan.md).
+**Status: Milestones 1 to 6, plus moving scenes (part of Milestone 8).** A whole entertainment Short from one request:
+you write what you want in the AI Studio, Claude Code researches it, writes the script and the storyboard, and
+produces it; SDXL makes the scene images on Kaggle's free GPUs and Wan 2.2 brings them to life there as short video
+clips, Kokoro narrates on your CPU, and FFmpeg renders a styled, checked 1080×1920 Short with music and with each
+scene on its own words. Kids channels make animated episodes with recurring characters who look the same every time
+and speak in their own voices. You approve every script, storyboard, character, job and video, after an editorial
+checklist, and then each upload to YouTube, which is always private until you publish it yourself in YouTube Studio.
+Every step is recorded. See the [implementation plan](docs/implementation-plan.md).
 
 ## What you need
 
@@ -103,7 +104,8 @@ Then:
 3. Start the server and, in the dashboard, **Providers** → "Kaggle notebooks (free GPU quota)" → **Switch on**.
 
 Kaggle gives about 30 free GPU hours a week. Each job takes a few minutes to start (queue, set-up, model download),
-so put several scenes in one job.
+so put several scenes in one job. Pictures take seconds each and video clips take minutes, so clips use most of the
+time; the job page shows how many minutes a run took.
 
 ### YouTube, for private uploads (optional; only you can connect your channel)
 
@@ -155,6 +157,12 @@ delete a video. Your sign-in is kept in Windows Credential Manager.
 9. **YouTube** (once your channel is connected): say **"prepare the YouTube upload"**. Claude Code writes the title,
    description and tags; approve the upload in **Approvals**. It goes up as a private video; the project page shows
    the progress and a link to YouTube Studio, where you make it public when you are ready.
+
+**Moving scenes.** After you approve the pictures, each one can become a short video clip: press **Bring all scenes to
+life** on the project page, or try one scene first. Approve the clip job, watch the clips in **Approvals**, and pick
+clip or picture for each scene. You can change what moves ("the emus sprint through the wheat") and make a clip again.
+A scene without a good clip keeps its picture, so a Short never gets stuck. To go without clips, untick **Moving
+scenes** when you produce, or put `"moving_scenes": false` in the channel profile.
 
 **Make it look good.** The channel profile sets the style of every Short: captions where the spoken word lights up,
 transitions, a colour grade, soft sounds on scene changes, and how many SDXL **takes** per scene to choose from (see
@@ -237,7 +245,7 @@ in your own `.claude/settings.local.json` (your choice: these commands use the a
 | `uv run accc serve` | Starts the command centre (API and dashboard). |
 | `uv run accc worker` | Starts the worker (mock media, Kokoro narration, FFmpeg rendering). `--once` runs one job; `--exit-when-idle` stops when the queue is empty. |
 | `uv run accc tools install` | Sets up Kokoro: the isolated environment and its checked model files. |
-| `uv run accc tools install kaggle` | Installs the Kaggle CLI for image jobs on Kaggle (you then sign in yourself). |
+| `uv run accc tools install kaggle` | Installs the Kaggle CLI for image and video jobs on Kaggle (you then sign in yourself). |
 | `uv run accc tools check` | Shows which engines are ready on this computer (`--verify` re-checks model files). |
 | `uv run accc doctor` | Checks this computer and the configuration, and changes nothing. |
 | `uv run accc status` | Job counts, pending approvals and workers (needs the server). |

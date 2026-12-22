@@ -17,7 +17,8 @@ Start from [`profile.example.json`](profile.example.json).
 | `negative_prompt` | produce | What images should avoid when the storyboard sets nothing |
 | `takes` | produce | SDXL images per scene to choose from, 1 to 4 (default 1); each take costs Kaggle GPU time |
 | `sharpen` | produce | Redraw each image's fine detail at the full 1080×1920 (default `true`) |
-| `motion` | render | `ken_burns` (camera moves; each storyboard scene can choose its own) or `still` |
+| `moving_scenes` | storyboard, produce | Turn the pictures into short video clips on Kaggle before the render (default `true`; `false`: pictures with camera moves only) |
+| `motion` | render | For scenes that show a picture: `ken_burns` (camera moves; each storyboard scene can choose its own) or `still` |
 | `caption_style` | render | `pop` (bold, the spoken word lights up; default) or `classic` (plain white) |
 | `caption_highlight` | render | Colour of the spoken word in pop captions, `#RRGGBB` (default `#FFE500`, yellow) |
 | `caption_uppercase` | render | Pop captions in capitals (default `false`) |

@@ -18,9 +18,13 @@ channel profile too (`uv run accc channels list --json`: `image_style`, `tone`).
 
 ## 2. Split it into scenes (pace it like a Short)
 
-- **Short scenes keep people watching:** aim for 2 to 3 seconds a picture. The narration
-  runs at about 2.9 words a second, so a scene is usually 6 to 9 words, and a 40-second
-  Short has 12 to 16 scenes (up to 30; every 8 scenes is one more image job).
+- **Do the scenes move?** They do unless the channel profile says `"moving_scenes": false`
+  or `"image_source": "placeholder"`: each picture then becomes a short video clip.
+- **Moving scenes:** aim for 3 to 5 seconds each. The narration runs at about 2.9 words a
+  second, so that is 9 to 14 words, and a 40-second Short has 9 to 12 scenes. Never go over
+  5 seconds: a clip has about that much movement in it, and a longer scene plays slower.
+- **Still pictures:** aim for 2 to 3 seconds each, so 6 to 9 words and 12 to 16 scenes.
+- Up to 30 scenes; every 8 scenes is one more image job (and one more clip job).
 - Each scene is a run of **consecutive words copied exactly from the script**, in order,
   punctuation included. Together the scenes are the whole script, nothing added or
   dropped. The server refuses any difference and tells you the first word that differs.
@@ -49,6 +53,24 @@ people, celebrities, brands, logos, trademarks or copyrighted characters.
 **The look** of the whole set goes in `style`, once, for example
 "cinematic still, rich colour grading, sharp focus, film grain" or "soft watercolour
 illustration, warm light". Keep scene descriptions about content.
+
+**What moves** (`action`, at most 400 characters), for moving scenes: one or two plain
+sentences on what happens in these few seconds, *starting from the picture*. The video
+model gets the picture as the first frame and this text, and nothing else.
+
+- One continuous movement of the subject, then what stirs around it: "The three emus
+  sprint towards the viewer, long legs pumping, dust flying up behind them. The wheat
+  bends in the wind."
+- Give every scene some life, even quiet ones: smoke drifts, cloth and grass move, light
+  flickers, water ripples.
+- Close-ups of faces: small movements only ("blinks, breathes heavily, slowly turns his
+  head"), or the face may change.
+- Do not ask for several actions in a row, new people or objects coming in, or a change
+  of place: that is the next scene's job. No talking or lip movements: the voice is a
+  narrator's.
+- Do not describe the camera here; `motion` is added to the text for you.
+- It must be possible *from this picture*: if he should turn his head, the picture must
+  show his head.
 
 **The camera move** (`motion`), one per scene: `push_in` (slowly closer: tension,
 detail, a reveal), `pull_out` (slowly away: context, an ending), `pan_left` or
@@ -86,7 +108,7 @@ Write `drafts/<project-id>/storyboard-v<N>.json`:
   "style": "soft watercolour, warm morning light",
   "negative_prompt": "",
   "scenes": [
-    {"narration": "The script's own words for this scene.", "visual": "A red fox ...", "notes": "close-up", "motion": "push_in"},
+    {"narration": "The script's own words for this scene.", "visual": "A red fox ...", "action": "The fox pricks its ears and turns its head; snow drifts past.", "notes": "close-up", "motion": "push_in"},
     {"narration": "Look, Mo!", "visual": "a sunny pond", "speaker": "chr_...", "cast": [{"character_id": "chr_...", "pose": "waving", "position": "left"}]}
   ],
   "notes": "Anything the operator should know."

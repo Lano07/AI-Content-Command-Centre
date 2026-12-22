@@ -1,7 +1,7 @@
 ---
 name: production-manager
-description: Make an AI entertainment Short or a kids episode through the command centre's production pipeline, from an AI Studio request to a finished video waiting for the operator's final approval, then a private YouTube upload for the operator to approve - start the project, get a script and a storyboard written and approved, produce narration (or dialogue) and scene images, render, get a quality review, and prepare the upload; for kids channels, also design the recurring characters. Use when asked to work on studio requests, make a Short or an episode end to end, design a character, continue a production, prepare a YouTube upload, or pitch ideas for a channel.
-when_to_use: Examples - "work on the open studio requests", "make a Short about how octopuses change colour", "continue the snow fox production", "design a character called Pip for the kids channel", "make an episode where Pip finds a pebble", "prepare the YouTube upload for the octopus Short", "pitch three ideas for the Fox Tales channel".
+description: Make an AI entertainment Short or a kids episode through the command centre's production pipeline, from an AI Studio request to a finished video waiting for the operator's final approval, then a private YouTube upload for the operator to approve - start the project, get a script and a storyboard written and approved, produce narration (or dialogue) and scene images, bring the scenes to life as video clips, render, get a quality review, and prepare the upload; for kids channels, also design the recurring characters. Use when asked to work on studio requests, make a Short or an episode end to end, design a character, continue a production, prepare a YouTube upload, or pitch ideas for a channel.
+when_to_use: Examples - "work on the open studio requests", "make a Short about how octopuses change colour", "continue the snow fox production", "design a character called Pip for the kids channel", "make an episode where Pip finds a pebble", "bring the scenes of the emu Short to life", "prepare the YouTube upload for the octopus Short", "pitch three ideas for the Fox Tales channel".
 allowed-tools: Bash(uv run accc status *) Bash(uv run accc channels list *) Bash(uv run accc requests *) Bash(uv run accc projects *) Bash(uv run accc sources *) Bash(uv run accc scripts *) Bash(uv run accc storyboards *) Bash(uv run accc productions *) Bash(uv run accc library *) Bash(uv run accc reviews *) Bash(uv run accc jobs *) Bash(uv run accc approvals list *) Bash(uv run accc assets *) Bash(uv run accc youtube status *) Bash(uv run accc uploads *) Bash(uv run accc characters *)
 ---
 
@@ -14,8 +14,8 @@ Every step that spends compute waits for the operator in the dashboard
 (http://127.0.0.1:8000/approvals).
 
 ```
-request ─> script ─> storyboard ─> produce (narration + images) ─> render ─> review ─> operator ─> upload
-           approve    approve       approve jobs, review results    approve   checklist + approve   approve
+request ─> script ─> storyboard ─> produce (narration + images) ─> animate (clips) ─> render ─> review ─> operator ─> upload
+           approve    approve       approve jobs, review results    approve, watch     approve   checklist + approve   approve
 ```
 
 ## 0. Before you start
@@ -82,6 +82,33 @@ versions. Once the results are approved, show them with
 will use (the first, until someone chooses). Ask the operator to pick the best take per
 scene on the project page; or suggest picks, and choose them only if the operator agrees:
 `uv run accc productions takes <production-id> --choose 3=<asset-id>`.
+Choose the takes **before** making clips: a clip belongs to the picture it was made from.
+
+## 5c. Bring the scenes to life (stage `ready_to_animate`)
+
+Shorts have moving scenes unless the channel profile says `"moving_scenes": false`: each
+chosen picture becomes a short video clip, made by a video model on Kaggle's free GPU.
+
+1. **First Short on a channel, or a new picture style: try one scene.** Pick the one with
+   the most movement: `uv run accc productions animate <production-id> --scenes 4`. Tell
+   the operator the clip job waits for approval, then
+   `uv run accc productions wait <production-id> --until ready`; the operator approves the
+   job, watches the clip in Approvals and says whether it is good enough to go on.
+2. **Then the rest:** `uv run accc productions animate <production-id>` makes a clip for
+   every scene that has none (8 scenes per job). `uv run accc jobs show <job-id>` tells how
+   long the trial took on Kaggle; use it to tell the operator what the rest will cost of
+   their weekly free GPU hours, before they approve it.
+3. The storyboard's `action` says what moves. To change it for one run:
+   `--action 4="The emu slowly turns its head; dust drifts past"`.
+4. A clip that went wrong: make it again with a simpler action, or keep the picture:
+   `uv run accc productions takes <production-id> --clip 4=still`. Two tries are enough;
+   after that the still picture (with its camera move) is the better choice.
+
+- Making clips is the operator's choice every time: never animate again on your own
+  because a clip could be better. If they would rather not wait, render: scenes without a
+  clip show their picture.
+- `clips_failed`: run `uv run accc jobs show <job-id>` and report the message. A clip job is
+  never repeated by itself, because a long run may already have used the GPU time.
 
 ## 6. Render
 

@@ -246,7 +246,7 @@ Added after the first real Short, before Milestone 6, so Shorts look their best 
 SDXL v2 script made sharpened takes on the CPU with a tiny model; takes were chosen and rendered through the API and
 the dashboard. **Still to do with you:** one Short with two takes per scene on Kaggle.
 
-## M5 — Kids animation — built, in review
+## M5 — Kids animation — done
 
 Built after M6 (your order: 6, 5, 7, 8). Facts checked on 5 Dec 2026 (licences, YouTube's kids rules).
 
@@ -328,7 +328,32 @@ client (about 15 minutes, `docs/youtube-setup.md`), connect your channel, and up
 
 ## M8 — Later
 
-- YouTube Analytics API snapshots, MCP server for Claude Code, Wan 2.2 TI2V-5B and LTX-2.x experiments.
+Three separate parts; each is decided on its own.
+
+- **Moving scenes** — built, in review (below).
+- **YouTube Analytics**: views, watch time and where viewers stop watching, saved over time. Needs one more read-only
+  permission and one reconnect.
+- **MCP server** for Claude Code: not needed so far, because the `accc` commands cover everything.
+
+### Moving scenes: AI video clips instead of still pictures — built, in review
+
+Done before M7 (your choice), because scenes in motion hold viewers better than pictures with transitions. Models,
+licences and Kaggle's limits checked on 22 Dec 2026 (ADR-037, `docs/provider-matrix.md`).
+
+**What was built**
+
+- **Clips on Kaggle** (`video.wan-scenes`): Wan 2.2, a 14-billion-parameter image-to-video model with an open licence
+  (Apache-2.0), in a version that needs 4 steps, spread over the two free GPUs. Your approved picture is the clip's
+  first frame; a sentence says what moves. Clips are enlarged to 1080x1920 and smoothed to 30 frames a second.
+- **A new step in the pipeline**, between approving the pictures and the render: bring all scenes to life, or one to
+  try first; watch the clips; keep a clip, make another, or keep the still picture for that scene.
+- **The render** (`editing.vertical-short` v4) plays a scene's clip where there is one, in time with the narration.
+- **Agents:** the storyboard artist writes what moves in each scene and paces for clips; the Production Manager asks
+  for the clips; the quality reviewer checks them for odd movement.
+- **Correct colours in every render:** they were slightly off in all earlier versions (ADR-037).
+
+**Still to do with you:** the first real run on your Kaggle account. Start with one scene: the job page then shows how
+many minutes it took, and you see the quality before you spend more of the week's GPU time.
 
 ---
 

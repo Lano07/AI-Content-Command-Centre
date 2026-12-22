@@ -33,8 +33,8 @@ The system has two halves:
 - **Control plane**: everything that *decides*. The API, database, policy, approvals, dashboard and CLI run on
   the Acer and need no GPU.
 - **Compute plane**: the workers that *make* media. Today that is the worker on the Acer: placeholder media (mock),
-  narration with Kokoro and rendering with FFmpeg on the CPU, and scene images with SDXL on Kaggle's free GPUs,
-  which the worker sends as private notebook runs and collects (M3).
+  narration with Kokoro and rendering with FFmpeg on the CPU, and, on Kaggle's free GPUs, scene images with SDXL (M3)
+  and video clips with Wan 2.2 (M8), which the worker sends as private notebook runs and collects.
 
 Two rules shape everything else:
 
@@ -184,6 +184,25 @@ AI Studio request ──start──> project
 - The **creative library** (`accc.services.library`, ADR-027) stores music under `data/media/library/`; adding a track
   to a project copies it in as an approved `music` file, so job inputs keep their one rule (approved files of the same
   project).
+
+## Moving scenes (Milestone 8)
+
+```
+approved pictures (one take chosen per scene) + narration timings + the storyboard's actions
+   ──animate──> clip job(s), 8 scenes each ── approve, run on Kaggle, watch and approve ──> clips
+   ──render v4──> a scene with a clip plays it, a scene without one shows its picture with a camera move
+```
+
+- `accc.services.moving_scenes` creates the clip jobs (`video.wan-scenes`): each scene's chosen picture, what moves in
+  it, and how long the scene is on screen, worked out from the narration with the renderer's own timing code.
+- `accc.services.takes` keeps track of what each scene has and what the video uses. A clip belongs to the picture it
+  was made from: choosing another take drops it. `null` in `clip_choices` means the operator wants the still picture.
+- New stages: `ready_to_animate`, `clips_approval`, `animating`, `clips_review`, `clips_failed`. None of them blocks a
+  Short for good: rendering with the pictures is always possible once no clip job is under way.
+- Clips are **ingredients** (role `clips`), not finished videos (role `video`): they are approved by watching them,
+  need no editorial checklist, and cannot be uploaded.
+- `engine_config.helper_models` names the models that finish the clips (enlarging, smoothing). The licence policy
+  checks them like the main model, on the clip job and on every video made from its clips (ADR-037).
 
 ## Kids episodes and characters (Milestone 5)
 

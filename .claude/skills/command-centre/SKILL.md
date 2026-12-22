@@ -99,6 +99,17 @@ again once.
   `kaggle_not_signed_in`, `kaggle_no_gpu` or `kaggle_no_internet`, tell the operator what the error message says;
   never try to sign in or fix credentials yourself.
 
+### Moving scenes: pictures into video clips (Milestone 8)
+
+- For a production, use `uv run accc productions animate <production-id>` (see the `production-manager` skill): it
+  takes the chosen pictures, the storyboard's actions and each scene's length from the narration.
+- On its own, workflow `video.wan-scenes` turns 1-8 approved pictures into clips on Kaggle (`kaggle-free`): inputs
+  `pictures` in order, `motions` (what moves in each, one text per picture) and `seconds` (one length per picture,
+  1-7.5), for example `--input pictures=<image-1> --input pictures=<image-2> -p motions="The fox turns its head"
+  -p motions="Snow falls from the branch" -p seconds=3 -p seconds=4`.
+- Clips use much more of the free weekly GPU hours than pictures: never request more than the operator asked for,
+  and never repeat a failed run without asking.
+
 ### A whole Short from a studio request (Milestone 4)
 
 To make a Short end to end (request, script, storyboard, narration and images, video, review), follow the

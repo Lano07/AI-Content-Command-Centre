@@ -392,23 +392,28 @@ def fake_kaggle_cli(folder: Path) -> Path:
     return launcher
 
 
-def test_scene_images_come_back_from_kaggle(
-    centre: CommandCentre, project: dict[str, Any], tmp_path: Path
-) -> None:
-    state = tmp_path / "kaggle-state"
+def kaggle_env(centre: CommandCentre, folder: Path) -> dict[str, str]:
+    """Kaggle switched on, and a worker environment that talks to the stand-in."""
+    state = folder / "kaggle-state"
     state.mkdir()
-    env = {
-        **centre.env,
-        "ACCC_KAGGLE_USERNAME": "tester",
-        "ACCC_KAGGLE_CLI": str(fake_kaggle_cli(tmp_path)),
-        "ACCC_KAGGLE_POLL_SECONDS": "0.2",
-        "FAKE_KAGGLE_STATE": str(state),
-        "FAKE_KAGGLE_MODE": "ok",
-    }
     switched = centre.operator.patch(
         "/api/providers/kaggle-free", json={"enabled": True}, headers={"X-ACCC-CSRF": centre.csrf}
     )
     assert switched.status_code == 200, switched.text
+    return {
+        **centre.env,
+        "ACCC_KAGGLE_USERNAME": "tester",
+        "ACCC_KAGGLE_CLI": str(fake_kaggle_cli(folder)),
+        "ACCC_KAGGLE_POLL_SECONDS": "0.2",
+        "FAKE_KAGGLE_STATE": str(state),
+        "FAKE_KAGGLE_MODE": "ok",
+    }
+
+
+def test_scene_images_come_back_from_kaggle(
+    centre: CommandCentre, project: dict[str, Any], tmp_path: Path
+) -> None:
+    env = kaggle_env(centre, tmp_path)
     job = centre.cli_json(
         "jobs", "create", "--project", project["id"], "--workflow", "image.sdxl-scenes",
         "-p", 'scenes=["a red fox at the treeline", "fresh snow at dawn"]', "-p", "seed=11",
@@ -434,9 +439,11 @@ def test_scene_images_come_back_from_kaggle(
     ]
     assert [a["metadata"]["seed"] for a in images] == [11, 12]
     assert finished["metrics"]["gpu"] == "Tesla T4"
+    state = Path(env["FAKE_KAGGLE_STATE"])
     pushed = json.loads((state / "state.json").read_text(encoding="utf-8"))
     assert pushed["metadata"]["is_private"] == "true"  # the notebook on Kaggle is private
     assert pushed["job"]["prompts"][0].startswith("a red fox at the treeline, ")
+    assert approve_everything_pending(centre) == 1  # its review: leave a clean queue
 
 
 # -- Milestone 4: the production pipeline through the agent's CLI --------------------------
@@ -599,12 +606,12 @@ def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: 
     assert added.status_code == 201, added.text
     music = centre.cli_json("library", "use", added.json()["id"], "--project", project["id"])
     production = centre.cli_json(
-        "storyboards", "produce", made["storyboard"]["id"],
-        "--images", "placeholder", "--music", music["id"],
-    )  # fmt: skip
+        "storyboards", "produce", made["storyboard"]["id"], "--music", music["id"]
+    )
+    assert production["settings"]["moving_scenes"] is True
 
     tools_env = {
-        **centre.env,
+        **kaggle_env(centre, tmp_path),
         "ACCC_TOOLS_DIR": str(REPO / "tools"),
         "ACCC_MODELS_DIR": str(KOKORO_MODELS),
     }
@@ -620,13 +627,32 @@ def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: 
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
-    assert approve_everything_pending(centre) == 1 + len(PIPELINE_SCENES)
-    run_worker()  # real Kokoro narration and placeholder images
-    assert approve_everything_pending(centre) == 1 + len(PIPELINE_SCENES)  # review results
+    assert approve_everything_pending(centre) == 2
+    run_worker()  # real Kokoro narration, and pictures from the stand-in for Kaggle
+    assert approve_everything_pending(centre) == 2  # review results
     ready = centre.cli(
         "productions", "wait", production["id"], "--until", "ready", "--timeout", "30"
     )
     assert ready.returncode == 0, ready.stdout + ready.stderr
+
+    # Moving scenes (Milestone 8): the pictures travel to Kaggle inside the script and come
+    # back as clips. One is kept, the other scene stays a picture.
+    moving = centre.cli_json(
+        "productions", "animate", production["id"], "--action", "1=The fox tilts its head"
+    )
+    assert moving["stage"] == "clips_approval", moving
+    assert approve_everything_pending(centre) == 1
+    run_worker()
+    clip_job = centre.job(moving["clip_job_ids"][0])
+    assert clip_job["status"] == "completed", clip_job
+    clips = [a for a in clip_job["assets"] if a["role"] == "clips"]
+    assert len(clips) == len(PIPELINE_SCENES) and clip_job["metrics"]["clips"] == len(clips)
+    assert approve_everything_pending(centre) == 1
+    centre.cli_json("productions", "takes", production["id"], "--clip", "2=still")
+    again = centre.cli(
+        "productions", "wait", production["id"], "--until", "ready", "--timeout", "30"
+    )
+    assert again.returncode == 0, again.stdout + again.stderr
 
     rendered = centre.cli_json("productions", "render", production["id"])
     assert rendered["stage"] == "render_approval", rendered
@@ -641,7 +667,8 @@ def test_a_short_goes_from_request_to_approval(centre: CommandCentre, tmp_path: 
     by_role = {a["role"]: a for a in finished["assets"]}
     report = centre.operator.get(by_role["report"]["content_url"]).json()
     assert report["passed"] and report["scene_timing"] == "narration", report
-    assert report["music"]["relative_db"] == -18 and len(report["scenes"]) == len(PIPELINE_SCENES)
+    assert report["music"]["relative_db"] == -18
+    assert [scene["source"] for scene in report["scenes"]] == ["clip", "picture"], report
     saved = centre.cli_json("assets", "download", by_role["video"]["id"], "--to", str(tmp_path))
     assert Path(saved["path"]).read_bytes()[4:8] == b"ftyp"
 
