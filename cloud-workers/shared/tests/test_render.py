@@ -102,7 +102,7 @@ def test_the_filter_graph_joins_everything() -> None:
     assert "[v0][v1]concat=n=2:v=1:a=0,drawtext=" in graph
     assert graph.rstrip().endswith("[aout]")
     assert "[2:a]aresample=48000,apad=whole_dur=2.030[aout]" in graph
-    assert "format=yuv420p[vout]" in graph
+    assert "format=yuv420p,setparams=range=tv" in graph and "colorspace=bt709[vout]" in graph
 
 
 def test_level_filter_limits_the_peaks() -> None:
@@ -126,6 +126,7 @@ def probe(**changes: Any) -> dict[str, Any]:
         "width": 1080,
         "height": 1920,
         "pix_fmt": "yuv420p",
+        "color_space": "bt709",
         "avg_frame_rate": "30/1",
     }
     audio = {"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000"}
@@ -144,7 +145,7 @@ def test_a_good_export_passes_every_check() -> None:
         probe(), loud, settings=RenderSettings(), expected_seconds=9.43, max_bytes=10**6
     )
     assert report["passed"], report
-    assert len(report["checks"]) == 11
+    assert len(report["checks"]) == 12
 
 
 def test_a_bad_export_names_its_problems() -> None:
@@ -152,6 +153,7 @@ def test_a_bad_export_names_its_problems() -> None:
     bad = probe(
         video__width=720,
         video__avg_frame_rate="25/1",
+        video__color_space="smpte170m",
         audio__codec_name="mp3",
         format__duration="70",
     )
@@ -161,6 +163,7 @@ def test_a_bad_export_names_its_problems() -> None:
     failed = {c["name"] for c in report["checks"] if not c["passed"]}
     assert failed == {
         "resolution",
+        "colour",
         "frame rate",
         "audio codec",
         "duration",
@@ -388,3 +391,58 @@ def test_version_3_graph_blends_grades_and_styles_captions() -> None:
     assert graph.index("colorbalance=") < graph.index("ass=")  # captions stay ungraded
     plain = build_filtergraph([60, 45], [], settings, 2, 3.5)
     assert "concat=n=2" in plain and "xfade" not in plain
+
+
+# -- version 4: moving clips, and colours that stay as they were drawn ------------------------
+
+
+def test_every_conversion_names_the_hd_colour_formula() -> None:
+    from accc_worker.render import GRADES
+
+    for motion in ("push_in", "pan_up", "still"):
+        chain = motion_filter(0, 90, RenderSettings(scene_motions=(motion,)))
+        assert "out_color_matrix=bt709:out_range=tv" in chain
+    for name in ("cinematic", "warm", "cool"):  # colorbalance works on RGB: there and back
+        before, _, after = GRADES[name].partition("colorbalance=")
+        assert "in_color_matrix=bt709" in before and "out_color_matrix=bt709" in after
+
+
+def test_scenes_choose_their_clips() -> None:
+    from accc_worker.render import ClipError, clips_by_scene
+
+    settings = RenderSettings.from_params({"scene_clips": [2, 0, 1]})
+    assert settings.scene_clips == (2, 0, 1)
+    assert clips_by_scene(settings.scene_clips, scenes=4, clips=2) == {0: 1, 2: 0}
+    assert clips_by_scene((), scenes=4, clips=0) == {}
+    with pytest.raises(ClipError, match="scene 2 asks for clip 3, but 2 were given"):
+        clips_by_scene([1, 3], scenes=2, clips=2)
+    with pytest.raises(ClipError, match="lists 3 scenes but there are 2"):
+        clips_by_scene([0, 0, 0], scenes=2, clips=0)
+
+
+def test_a_clip_fills_its_scene_exactly() -> None:
+    from accc_worker.render import Clip, clip_filter, clip_timing
+
+    assert clip_timing(90, 5.0, 30) == (1.0, 0.0)  # longer than the scene: it just stops
+    slower, held = clip_timing(90, 2.5, 30)
+    assert slower == pytest.approx(1.2) and held == pytest.approx(0)
+    slower, held = clip_timing(90, 1.0, 30)  # far too short: slow, then hold the last frame
+    assert slower == 1.5 and held == pytest.approx(1.5)
+    chain = clip_filter(90, Clip(2.5), RenderSettings())
+    assert chain.startswith("setpts=1.20000*(PTS-STARTPTS),fps=30,scale=1080:1920:")
+    assert "crop=1080:1920,tpad=stop=-1:stop_mode=clone,trim=end_frame=90,setsar=1" in chain
+    assert "in_color_matrix=bt709" in chain  # a clip that names no colours is read as HD
+    assert "in_color_matrix=auto" in clip_filter(90, Clip(5, "smpte170m"), RenderSettings())
+
+
+def test_a_version_4_graph_mixes_clips_and_pictures() -> None:
+    from accc_worker.render import Clip
+
+    graph = build_filtergraph(
+        [60, 45, 90], [], RenderSettings(), 3, 6.5, transition="fade", clips={1: Clip(4.0)}
+    )
+    lines = graph.splitlines()
+    assert "zoompan=" in lines[0] and "zoompan=" in lines[2]
+    assert lines[1].startswith("[1:v]setpts=PTS-STARTPTS,fps=30") and "zoompan" not in lines[1]
+    assert "trim=end_frame=53" in lines[1]  # its 45 frames, and the blends on both sides
+    assert graph.count("xfade=transition=fade") == 2

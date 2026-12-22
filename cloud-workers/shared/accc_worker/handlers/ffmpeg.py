@@ -1,9 +1,10 @@
 """Vertical Short renderer (engine ``ffmpeg``): images + narration + captions -> MP4.
 
-Steps: measure the narration's length and loudness, render with FFmpeg (motion,
-burned-in captions, normalised sound), then check the result with ffprobe and a
-second loudness measurement. A video that fails a check is not returned: the job
-fails with the list of failed checks, so a broken export never reaches review.
+Steps: measure the narration's length and loudness, render with FFmpeg (camera moves
+over the pictures, or a scene's own video clip; burned-in captions, normalised sound),
+then check the result with ffprobe and a second loudness measurement. A video that fails
+a check is not returned: the job fails with the list of failed checks, so a broken export
+never reaches review.
 """
 
 from __future__ import annotations
@@ -31,12 +32,16 @@ from accc_worker.render import (
     QUALITY,
     TRANSITIONS,
     WHOOSH_FILTER,
+    Clip,
+    ClipError,
     Loudness,
     RenderSettings,
     ass_captions,
     build_filtergraph,
     caption_filter,
     caption_words,
+    clip_timing,
+    clips_by_scene,
     font_family,
     layout_captions,
     level_filter,
@@ -47,13 +52,15 @@ from accc_worker.render import (
     scene_frames,
     scene_motion,
     timed_scene_frames,
+    transition_plan,
     validate_export,
     whoosh_times,
 )
 from accc_worker.tools import ffmpeg_info
 
 
-def _probe(ctx: JobContext, ffprobe: str, path: Path, *entries: str) -> dict:
+def probe(ctx: JobContext, ffprobe: str, path: Path, *entries: str) -> dict:
+    """What ffprobe says about a media file."""
     lines: list[str] = []
     args = [ffprobe, "-v", "error", "-print_format", "json", *entries, str(path)]
     run_tool(ctx, args, cwd=ctx.workdir, label="ffprobe", on_line=lines.append)
@@ -144,6 +151,28 @@ def _scene_plan(
         raise FatalJobError(f"scene timing: {error}", code="scene_timing_mismatch") from None
     ctx.log("scenes start at " + ", ".join(f"{cut:.2f}s" for cut in cuts))
     return timed_scene_frames(cuts, total, settings.fps), cuts
+
+
+def _scene_clips(
+    ctx: JobContext, ffprobe: str, settings: RenderSettings, scenes: int, files: list[Path]
+) -> dict[int, tuple[Path, Clip]]:
+    """The clip each scene plays instead of its picture (version 4): scene index -> clip."""
+    try:
+        chosen = clips_by_scene(settings.scene_clips, scenes, len(files))
+    except ClipError as error:
+        raise FatalJobError(f"scene_clips: {error}", code="invalid_clips") from None
+    found: dict[int, tuple[Path, Clip]] = {}
+    for scene, index in chosen.items():
+        path = files[index]
+        facts = probe(ctx, ffprobe, path, "-select_streams", "v:0", "-show_entries",
+                      "format=duration:stream=duration,color_space")  # fmt: skip
+        stream = (facts.get("streams") or [{}])[0]
+        seconds = float(stream.get("duration") or facts.get("format", {}).get("duration") or 0)
+        if seconds <= 0:
+            raise FatalJobError(f"scene {scene + 1}: the clip has no picture", code="invalid_clips")
+        colour = stream.get("color_space")
+        found[scene] = (path, Clip(seconds, None if colour in (None, "unknown") else colour))
+    return found
 
 
 def _make_whoosh(ctx: JobContext, ffmpeg: str) -> Path:
@@ -324,8 +353,8 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
 
     # 1. How long, and how loud, is the narration?
     ctx.progress(0.02, "measuring the narration")
-    probe = _probe(ctx, tools.ffprobe, narration, "-show_entries", "format=duration")
-    narration_seconds = float(probe.get("format", {}).get("duration") or 0)
+    facts = probe(ctx, tools.ffprobe, narration, "-show_entries", "format=duration")
+    narration_seconds = float(facts.get("format", {}).get("duration") or 0)
     if narration_seconds <= 0:
         raise FatalJobError("the narration has no length", code="invalid_narration")
     total = narration_seconds + settings.end_padding
@@ -335,6 +364,9 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
             f"padding that exceeds the {settings.max_duration:.0f}s limit",
             code="too_long",
         )
+    clips = _scene_clips(
+        ctx, tools.ffprobe, settings, len(images), [] if episode else ctx.inputs.get("clips", [])
+    )
     frames, cuts = _scene_plan(ctx, settings, images, timings, total)
     font = tools.caption_font.read_bytes()
     style = _style(ctx, settings, info.filters, font_family(font), len(images))
@@ -415,10 +447,12 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
             transition=xfade,  # type: ignore[arg-type]
             grade=str(style["grade_filter"]),
             ass_file=ass_file,
+            clips={scene: clip for scene, (_, clip) in clips.items()},
         )
     (ctx.workdir / "filter.txt").write_text(graph, encoding="utf-8")
     ctx.log(
-        f"render: {len(images)} image(s), {len(cues)} caption(s), {total:.1f}s; captions "
+        f"render: {len(images)} scene(s), {len(clips)} of them moving clips, "
+        f"{len(cues)} caption(s), {total:.1f}s; captions "
         f"{style['captions']}, transition {style['transition']}, grade {style['grade']}"
     )
 
@@ -434,8 +468,8 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
         "pipe:1",
         "-y",
     ]
-    for image in images:
-        args += ["-i", str(image)]
+    for index, image in enumerate(images):  # a scene's clip takes the place of its picture
+        args += ["-i", str(clips[index][0] if index in clips else image)]
     for use in uses:  # each use is its own input: a shared, split picture would pile up frames
         args += ["-loop", "1", "-framerate", str(settings.fps)]
         args += ["-t", f"{seconds[use.scene] + 1:.3f}", "-i", str(pictures[use.character])]
@@ -447,6 +481,8 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
     args += [
         "-map", "[vout]", "-map", "[aout]",
         "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+        "-color_range", "tv",
         "-r", str(settings.fps), "-g", str(settings.fps * 2),
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-movflags", "+faststart", "-t", f"{total:.3f}", output.name,
@@ -463,10 +499,10 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
 
     # 5. Check the export.
     ctx.progress(0.92, "checking the video")
-    probe = _probe(ctx, tools.ffprobe, output, "-show_format", "-show_streams")
+    facts = probe(ctx, tools.ffprobe, output, "-show_format", "-show_streams")
     measured = _measure(ctx, tools.ffmpeg, output, settings.loudness, "loudness check")
     report = validate_export(
-        probe,
+        facts,
         measured,
         settings=settings,
         expected_seconds=total,
@@ -477,10 +513,26 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
         "captions": len(cues),
         "narration_seconds": round(narration_seconds, 3),
     }
+    report["inputs"]["clips"] = len(clips)
     report["scenes"] = [
-        {"image": index + 1, "starts_at": round(cut, 3), "seconds": round(n / settings.fps, 3)}
+        {
+            "image": index + 1,
+            "starts_at": round(cut, 3),
+            "seconds": round(n / settings.fps, 3),
+            "source": "clip" if index in clips else "picture",
+        }
         for index, (cut, n) in enumerate(zip(cuts, frames, strict=True))
     ]
+    shown = (
+        transition_plan(frames, settings.fps, settings.transition_seconds)[0] if xfade else frames
+    )
+    for index, (_, clip) in clips.items():
+        slower, hold = clip_timing(shown[index], clip.seconds, settings.fps)
+        report["scenes"][index]["clip"] = {
+            "seconds": round(clip.seconds, 3),
+            "slowed_by": round(slower, 3),
+            "last_frame_held_seconds": round(hold, 3),
+        }
     report["scene_timing"] = "narration" if settings.scene_words else "equal"
     report.update(sound_report)
     if episode:
@@ -501,7 +553,9 @@ def _render(ctx: JobContext, *, episode: bool) -> list[ProducedFile]:
         "transition": style["transition"],
         "grade": style["grade"],
         "whoosh": style["whoosh"],
-        "motions": [scene_motion(i, settings) for i in range(len(images))],
+        "motions": [
+            "clip" if i in clips else scene_motion(i, settings) for i in range(len(images))
+        ],
     }
     report_path = ctx.workdir / "report.json"
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")

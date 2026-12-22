@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ from accc_worker.handlers.ffmpeg import vertical_short
 from accc_worker.handlers.kokoro import language_of, narration
 from accc_worker.handlers.mock import narration as mock_narration
 from accc_worker.handlers.mock import placeholder_image
+from accc_worker.media import encode_png_rgb
 from accc_worker.narration import parse_srt
 from accc_worker.process import ToolFailed, run_tool
 from accc_worker.protocol import JobManifest, ProducedFile
@@ -440,3 +442,87 @@ def test_a_version_3_render_has_style(make_manifest, tmp_path) -> None:  # type:
     )
     # The blends do not move the cuts: the second scene still starts on its first word.
     assert words[third - 1]["end"] <= report["scenes"][1]["starts_at"] <= words[third]["start"]
+
+
+def flat_clip(tools: ToolConfig, path: Path, colour: tuple[int, int, int], seconds: float) -> Path:
+    """A small H.264 clip of one colour, stored in the HD colour formula like Kaggle's clips."""
+    red, green, blue = colour
+    source = f"color=c=0x{red:02x}{green:02x}{blue:02x}:s=270x480:r=24:d={seconds},format=gbrp"
+    args = [str(tools.ffmpeg), "-v", "error", "-y", "-f", "lavfi", "-i", source]
+    args += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"]
+    args += ["-c:v", "libx264", "-crf", "10", "-colorspace", "bt709", str(path)]
+    subprocess.run(args, check=True)
+    return path
+
+
+def colour_at(tools: ToolConfig, video: Path, seconds: float) -> tuple[int, ...]:
+    """The colour a player shows in the middle of the frame (HD formula), near the top."""
+    args = [str(tools.ffmpeg), "-v", "error", "-ss", f"{seconds:.3f}", "-i", str(video)]
+    args += ["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]
+    raw = subprocess.run(args, check=True, capture_output=True).stdout
+    size, row = 1080 * 1920, 480
+    y = (raw[row * 1080 + 540] - 16) * 255 / 219
+    u = (raw[size + row // 2 * 540 + 270] - 128) * 255 / 224
+    v = (raw[size + size // 4 + row // 2 * 540 + 270] - 128) * 255 / 224
+    rgb = (y + 1.5748 * v, y - 0.1873 * u - 0.4681 * v, y + 1.8556 * u)
+    return tuple(round(min(255, max(0, c))) for c in rgb)
+
+
+@pytest.mark.skipif(
+    not HAS_FFMPEG, reason="FFmpeg with drawtext, zoompan, loudnorm and libx264 is not installed"
+)
+def test_a_version_4_render_plays_clips_in_true_colours(make_manifest, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    tools = ToolConfig.from_environment()
+    media = mock_scene(make_manifest, tmp_path, images=1)
+    red, wheat, green, blue = (200, 40, 30), (214, 170, 80), (60, 150, 60), (40, 70, 180)
+    pictures = []
+    for index, colour in enumerate((red, green, red)):
+        path = tmp_path / f"picture{index}.png"
+        path.write_bytes(encode_png_rgb(90, 160, [bytes(colour) * 90] * 160))
+        pictures.append(path)
+    clips = [
+        flat_clip(tools, tmp_path / "wheat.mp4", wheat, 6.0),
+        flat_clip(tools, tmp_path / "blue.mp4", blue, 0.5),
+    ]
+    ctx = context(
+        make_manifest,
+        tmp_path / "render",
+        tools,
+        key="editing.vertical-short",
+        engine="ffmpeg",
+        parameters={
+            "quality": "draft",
+            "scene_clips": [1, 0, 2],
+            "transition": "fade",
+            "grade": "none",
+            "caption_style": "none",
+        },
+        max_output_bytes=100 * 1024 * 1024,
+    )
+    ctx.inputs = {**media, "images": pictures, "clips": clips}
+    video, report_file = vertical_short(ctx)
+    report = json.loads(report_file.path.read_text(encoding="utf-8"))
+    assert report["passed"], report
+    scenes = report["scenes"]
+    assert [s["source"] for s in scenes] == ["clip", "picture", "clip"]
+    assert report["style"]["motions"] == ["clip", "pull_out", "clip"]
+    assert report["inputs"]["clips"] == 2
+    assert scenes[0]["clip"]["slowed_by"] == 1  # longer than its scene: it just stops
+    assert scenes[2]["clip"]["slowed_by"] == 1.5  # far too short: slowed, then held
+    assert scenes[2]["clip"]["last_frame_held_seconds"] > 0
+    for scene, colour in zip(scenes, (wheat, green, blue), strict=True):
+        shown = colour_at(tools, video.path, scene["starts_at"] + scene["seconds"] / 2)
+        assert all(abs(a - b) <= 4 for a, b in zip(shown, colour, strict=True)), (shown, colour)
+
+    bad = context(
+        make_manifest,
+        tmp_path / "bad",
+        tools,
+        key="editing.vertical-short",
+        engine="ffmpeg",
+        parameters={"scene_clips": [3]},
+    )
+    bad.inputs = {**media, "clips": clips}
+    with pytest.raises(Exception, match="scene 1 asks for clip 3, but 2 were given") as info:
+        vertical_short(bad)
+    assert getattr(info.value, "code", "") == "invalid_clips"

@@ -105,7 +105,8 @@ def test_overlay_expressions_move_the_character() -> None:
     _, popping = overlay_position(CastUse(scene=0, character=0, enter="pop"), [], phase=0)
     assert popping.endswith("+h*0.25*pow(max(0,1-t/0.45),2)")
     assert character_filter(CastUse(scene=0, character=0, enter="pop", flip=True), 668) == (
-        "scale=-2:668,format=rgba,hflip,fade=t=in:st=0:d=0.45:alpha=1"
+        "scale=-2:668:out_color_matrix=bt709:out_range=tv,format=yuva420p,hflip,"
+        "fade=t=in:st=0:d=0.45:alpha=1"
     )
 
 
@@ -118,7 +119,7 @@ def test_the_graph_layers_each_scene() -> None:
     graph = episode_filtergraph(
         [60, 90], uses, [[(0.1, 0.9)], [], []], LANDSCAPE, audio_index=5, total_seconds=5.0
     )
-    assert "[2:v]scale=-2:668,format=rgba[c0]" in graph and "[4:v]" in graph
+    assert "[2:v]scale=-2:668:out_color_matrix=bt709" in graph and "[4:v]" in graph
     assert "[b0l0][c0]overlay=" in graph and "[b0l1][c1]overlay=" in graph
     assert "[b1l0][c2]overlay=" in graph
     assert "[b0l2][b1l1]concat=n=2:v=1:a=0" in graph
@@ -147,7 +148,7 @@ def frame_pixel(video: Path, seconds: float, x: int, y: int, width: int = 1920) 
     return tuple(raw[offset : offset + 3])
 
 
-def near(colour: tuple[int, ...], target: tuple[int, int, int], tolerance: int = 45) -> bool:
+def near(colour: tuple[int, ...], target: tuple[int, int, int], tolerance: int = 8) -> bool:
     return all(abs(a - b) <= tolerance for a, b in zip(colour, target, strict=True))
 
 

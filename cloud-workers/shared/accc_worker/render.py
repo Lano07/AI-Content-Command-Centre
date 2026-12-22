@@ -5,8 +5,13 @@ handler in ``handlers/ffmpeg.py`` runs FFmpeg with what these functions build.
 
 The picture: each image fills the 1080x1920 frame (scaled to cover, then cropped),
 shows for an equal share of the narration, and moves slowly (zoom in, zoom out, pan
-right, pan left, in turn). Captions are drawn in white with a black outline. The
-sound is the narration, normalised to the target loudness (YouTube plays at -14 LUFS).
+right, pan left, in turn). A scene can play a video clip instead (version 4). Captions
+are drawn in white with a black outline. The sound is the narration, normalised to the
+target loudness (YouTube plays at -14 LUFS).
+
+Colour: pictures are RGB, video is YUV, and players assume the HD formula (BT.709) for a
+video this size. FFmpeg converts with the older SD formula (BT.601) unless told otherwise,
+which turned reds brighter and greens darker; every conversion here names BT.709.
 
 Loudness: speech has sharp peaks, so simply turning it up would clip, and FFmpeg's
 ``loudnorm`` falls short of the target on short clips. Instead the handler raises the
@@ -19,7 +24,7 @@ from __future__ import annotations
 import json
 import re
 import struct
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
@@ -71,6 +76,9 @@ class RenderSettings:
     width: int = WIDTH
     height: int = HEIGHT
     motion_amount: float = 0.15
+    # Version 4: which clip each scene plays instead of its picture (1 = the first clip
+    # input, 0 = the picture; scenes past the end of the list use their picture).
+    scene_clips: tuple[int, ...] = ()
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> RenderSettings:
@@ -98,7 +106,24 @@ class RenderSettings:
             width=HEIGHT if params.get("aspect") == "landscape" else WIDTH,
             height=WIDTH if params.get("aspect") == "landscape" else HEIGHT,
             motion_amount=float(params.get("motion_amount", 0.15)),
+            scene_clips=tuple(int(n) for n in params.get("scene_clips") or ()),
         )
+
+
+# -- colour --------------------------------------------------------------------------------
+
+#: ``scale`` options that turn pictures into video with the HD colour formula.
+TO_HD = "out_color_matrix=bt709:out_range=tv"
+#: Written on the finished picture, so every player reads the colours the same way.
+HD_TAGS = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+
+
+def _in_rgb(filters: str) -> str:
+    """Filters that work on RGB, with both conversions around them in the HD formula."""
+    return (
+        f"scale=in_color_matrix=bt709:in_range=tv,format=gbrp,{filters},"
+        f"scale={TO_HD},format=yuv420p"
+    )
 
 
 # -- scenes ------------------------------------------------------------------------------
@@ -201,7 +226,7 @@ def motion_filter(index: int, frames: int, settings: RenderSettings) -> str:
     kind = scene_motion(index, settings)
     if kind == "still":
         return (
-            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"scale={width}:{height}:force_original_aspect_ratio=increase:{TO_HD},"
             f"crop={width}:{height},zoompan=z=1:d={frames}:s={width}x{height}:fps={fps},"
             "setsar=1"
         )
@@ -224,8 +249,62 @@ def motion_filter(index: int, frames: int, settings: RenderSettings) -> str:
     else:  # pan_up
         z, x, y = pan_zoom, centre_x, f"(ih-ih/zoom)*(1-on/{span})"
     return (
-        f"scale={w2}:{h2}:force_original_aspect_ratio=increase,crop={w2}:{h2},"
+        f"scale={w2}:{h2}:force_original_aspect_ratio=increase:{TO_HD},crop={w2}:{h2},"
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps},setsar=1"
+    )
+
+
+# -- clips (version 4) ---------------------------------------------------------------------
+
+#: A clip shorter than its scene plays slower, by at most this factor; after that its last
+#: frame holds until the scene ends.
+SLOWEST = 1.5
+
+
+@dataclass(frozen=True)
+class Clip:
+    """A scene's video clip, as ffprobe described it."""
+
+    seconds: float
+    #: Its own colour formula ("bt709", "smpte170m", ...); None when the file does not say.
+    colour: str | None = None
+
+
+class ClipError(ValueError):
+    pass
+
+
+def clips_by_scene(scene_clips: Sequence[int], scenes: int, clips: int) -> dict[int, int]:
+    """The job's ``scene_clips``, checked: scene index -> index into the clip inputs."""
+    if len(scene_clips) > scenes:
+        raise ClipError(f"scene_clips lists {len(scene_clips)} scenes but there are {scenes}")
+    for scene, number in enumerate(scene_clips, start=1):
+        if not 0 <= number <= clips:
+            raise ClipError(f"scene {scene} asks for clip {number}, but {clips} were given")
+    return {scene: number - 1 for scene, number in enumerate(scene_clips) if number}
+
+
+def clip_timing(frames: int, clip_seconds: float, fps: int) -> tuple[float, float]:
+    """How a clip fills ``frames`` frames: how much slower it plays (1 = as it is) and for
+    how many seconds its last frame holds. A longer clip simply stops with its scene."""
+    needed = frames / fps
+    if clip_seconds >= needed or clip_seconds <= 0:
+        return 1.0, 0.0
+    slower = min(SLOWEST, needed / clip_seconds)
+    return slower, max(0.0, needed - clip_seconds * slower)
+
+
+def clip_filter(frames: int, clip: Clip, settings: RenderSettings) -> str:
+    """The filter chain for a scene's clip: exactly ``frames`` frames that fill the frame."""
+    slower, _ = clip_timing(frames, clip.seconds, settings.fps)
+    width, height = settings.width, settings.height
+    pace = "PTS-STARTPTS" if slower == 1 else f"{slower:.5f}*(PTS-STARTPTS)"
+    read_as = "auto" if clip.colour else "bt709"  # an untagged HD clip means BT.709
+    return (
+        f"setpts={pace},fps={settings.fps},"
+        f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos"
+        f":in_color_matrix={read_as}:{TO_HD},crop={width}:{height},"
+        f"tpad=stop=-1:stop_mode=clone,trim=end_frame={frames},setsar=1"
     )
 
 
@@ -339,19 +418,24 @@ def build_filtergraph(
     transition: str | None = None,
     grade: str = "",
     ass_file: str | None = None,
+    clips: Mapping[int, Clip] | None = None,
 ) -> str:
     """The complete ``-filter_complex`` graph; outputs are labelled [vout] and [aout].
 
     ``transition`` is an FFmpeg ``xfade`` name (None: hard cuts); ``grade`` a filter chain
-    from ``GRADES``; ``ass_file`` styled captions (otherwise ``captions`` are drawn as text).
+    from ``GRADES``; ``ass_file`` styled captions (otherwise ``captions`` are drawn as text);
+    ``clips`` the scenes whose input is a video clip rather than a picture.
     """
+    moving = clips or {}
     lengths, offsets, overlap = (
         transition_plan(frames, settings.fps, settings.transition_seconds)
         if transition
         else (list(frames), [], 0)
     )
     parts = [
-        f"[{i}:v]{motion_filter(i, n, settings)},format=yuv420p[v{i}]"
+        f"[{i}:v]"
+        + (clip_filter(n, moving[i], settings) if i in moving else motion_filter(i, n, settings))
+        + f",format=yuv420p[v{i}]"
         for i, n in enumerate(lengths)
     ]
     if overlap:
@@ -373,7 +457,7 @@ def build_filtergraph(
         texts = [
             caption_filter(line, f"cap_{i:03d}.txt", "font.ttf") for i, line in enumerate(captions)
         ]
-    chain = [picture, *([grade] if grade else []), *texts, "format=yuv420p"]
+    chain = [picture, *([grade] if grade else []), *texts, "format=yuv420p", HD_TAGS]
     parts.append(",".join(chain) + "[vout]")
     sound = f"aresample=48000,apad=whole_dur={total_seconds:.3f}"
     parts.append(f"[{audio_index}:a]{sound}[aout]")
@@ -397,10 +481,19 @@ GRADES: dict[str, str] = {
     # Teal shadows, warm highlights, a little contrast, a soft vignette and fine grain.
     "cinematic": (
         "eq=contrast=1.08:saturation=1.06:gamma=0.97,"
-        "colorbalance=rs=-0.05:bs=0.06:rh=0.06:bh=-0.05,vignette=angle=PI/5,noise=alls=3:allf=t"
+        + _in_rgb("colorbalance=rs=-0.05:bs=0.06:rh=0.06:bh=-0.05")
+        + ",vignette=angle=PI/5,noise=alls=3:allf=t"
     ),
-    "warm": "eq=contrast=1.04:saturation=1.08,colorbalance=rm=0.06:bm=-0.05,vignette=angle=PI/6",
-    "cool": "eq=contrast=1.04:saturation=1.02,colorbalance=rm=-0.04:bm=0.06,vignette=angle=PI/6",
+    "warm": (
+        "eq=contrast=1.04:saturation=1.08,"
+        + _in_rgb("colorbalance=rm=0.06:bm=-0.05")
+        + ",vignette=angle=PI/6"
+    ),
+    "cool": (
+        "eq=contrast=1.04:saturation=1.02,"
+        + _in_rgb("colorbalance=rm=-0.04:bm=0.06")
+        + ",vignette=angle=PI/6"
+    ),
     "vivid": "eq=contrast=1.07:saturation=1.25",
 }
 GRADE_FILTERS = ("eq", "colorbalance", "vignette", "noise")
@@ -663,6 +756,7 @@ def validate_export(
     expected = f"{settings.width}x{settings.height}"
     check("resolution", resolution == expected, expected, resolution)
     check("pixel format", video.get("pix_fmt") == "yuv420p", "yuv420p", video.get("pix_fmt"))
+    check("colour", video.get("color_space") == "bt709", "bt709", video.get("color_space"))
     check("frame rate", abs(fps - settings.fps) < 0.01, settings.fps, round(fps, 3))
     check("audio codec", audio.get("codec_name") == "aac", "aac", audio.get("codec_name"))
     rate = int(audio.get("sample_rate") or 0)
