@@ -5,6 +5,7 @@ import {
   Badge,
   KeyValues,
   Loading,
+  Notice,
   PageHeader,
   Problem,
   ProgressBar,
@@ -13,6 +14,7 @@ import {
 } from "../components/ui";
 import { byJob } from "../lib/assets";
 import { formatDateTime, percent, shortId, timeAgo } from "../lib/format";
+import { kaggleNote, measurements } from "../lib/jobs";
 import { Link } from "../lib/router";
 import { projectPath } from "../lib/routes";
 import { useResource } from "../lib/useResource";
@@ -53,6 +55,8 @@ export function JobDetailPage({ id }: { id: string }) {
   }
 
   const canCancel = !TERMINAL.has(data.status);
+  const onKaggle = kaggleNote(data);
+  const measured = measurements(data.metrics);
   return (
     <>
       <PageHeader
@@ -96,6 +100,7 @@ export function JobDetailPage({ id }: { id: string }) {
       <Problem error={actionError} />
       <Problem error={job.error} />
       <Reasons reasons={data.policy_reasons} warnings={data.policy_warnings} />
+      {onKaggle ? <Notice>{onKaggle}</Notice> : null}
       {data.error_message ? (
         <div className="notice danger">
           <p>
@@ -140,6 +145,12 @@ export function JobDetailPage({ id }: { id: string }) {
               <AssetPreview key={asset.id} asset={asset} />
             ))}
           </div>
+        </Section>
+      ) : null}
+
+      {measured.length > 0 ? (
+        <Section title="Measurements">
+          <KeyValues items={measured} />
         </Section>
       ) : null}
 

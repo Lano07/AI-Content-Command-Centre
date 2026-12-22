@@ -342,7 +342,10 @@ def jobs_show(job_id: str, as_json: JsonFlag = False, server: ServerOption = Non
                     ("status", "STATUS", 15),
                 ],
             )
-        if d["log_tail"]:  # for a run that failed on Kaggle, this ends with what it said last
+        measured = {key: value for key, value in d["metrics"].items() if value not in (None, [])}
+        if measured:  # for a run on Kaggle: the minutes it took and the free GPU hours left
+            typer.echo("\nmeasured: " + ", ".join(f"{k}={v}" for k, v in measured.items()))
+        if d["log_tail"]:  # for a run that failed on Kaggle, this shows what it said last
             typer.echo(f"\nthe worker's log:\n{d['log_tail']}")
 
     _emit(data, as_json, render)

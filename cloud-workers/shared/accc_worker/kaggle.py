@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from accc_worker.context import JobContext
-from accc_worker.errors import FatalJobError, RetryableJobError
+from accc_worker.errors import FatalJobError, JobError, RetryableJobError
 from accc_worker.process import run_tool
 
 PLACEHOLDER = "__ACCC_JOB__"
@@ -223,6 +223,19 @@ class Kaggle:
     def output(self, destination: Path) -> None:
         destination.mkdir(parents=True, exist_ok=True)
         self._run("kaggle output", "kernels", "output", self.kernel, "-p", str(destination), "-o")
+
+    def gpu_hours(self) -> dict[str, Any] | None:
+        """This week's free GPU time as Kaggle counts it: hours used, left and in all, and the
+        day new ones come. Good to know but never needed, so None if Kaggle does not say."""
+        try:
+            text = self._run("kaggle quota", "quota", "--csv")
+        except JobError:
+            return None
+        found = re.search(r"^GPU,([\d.]+)h,([\d.]+)h,([\d.]+)h,(\S*)", text, re.MULTILINE)
+        if not found:
+            return None
+        used, left, total = (round(float(hours), 1) for hours in found.groups()[:3])
+        return {"used": used, "left": left, "total": total, "renewed": found[4][:10]}
 
     def log_in(self, folder: Path) -> str:
         """The run's own log, which ``output`` saves next to the files the run made."""

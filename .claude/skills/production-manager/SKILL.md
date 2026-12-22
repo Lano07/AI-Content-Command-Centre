@@ -96,8 +96,9 @@ chosen picture becomes a short video clip, made by a video model on Kaggle's fre
    job, watches the clip in Approvals and says whether it is good enough to go on.
 2. **Then the rest:** `uv run accc productions animate <production-id>` makes a clip for
    every scene that has none (8 scenes per job). `uv run accc jobs show <job-id>` tells how
-   long the trial took on Kaggle; use it to tell the operator what the rest will cost of
-   their weekly free GPU hours, before they approve it.
+   long the trial took (`minutes_on_kaggle`) and what is left of the week's free GPU time
+   (`free_gpu_hours_left`); use both to tell the operator what the rest will cost, before
+   they approve it.
 3. The storyboard's `action` says what moves. To change it for one run:
    `--action 4="The emu slowly turns its head; dust drifts past"`.
 4. A clip that went wrong: make it again with a simpler action, or keep the picture:
@@ -112,8 +113,9 @@ the operator approves it, produce it (new pictures), then make the clips as abov
 - Making clips is the operator's choice every time: never animate again on your own
   because a clip could be better. If they would rather not wait, render: scenes without a
   clip show their picture.
-- `clips_failed`: run `uv run accc jobs show <job-id>` and report the message. A clip job is
-  never repeated by itself, because a long run may already have used the GPU time.
+- `clips_failed`: run `uv run accc jobs show <job-id>` and report the message; the log's
+  "on Kaggle:" lines say what went wrong there. A clip job is never repeated by itself,
+  because a long run may already have used the GPU time.
 
 ## 6. Render
 

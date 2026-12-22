@@ -91,7 +91,8 @@ What happens when things go wrong:
 - **A stale worker comes back.** Its lease token no longer matches, so every call it makes is refused with `409`.
   The worker stops the job and reports nothing: the server has already moved on.
 - **Someone cancels the job.** The next heartbeat answers `cancel_requested: true`, the handler stops at its next
-  check, and the worker reports nothing. The job is already `cancelled`.
+  check, and the worker reports nothing. The job is already `cancelled`. A run that has started on Kaggle goes on
+  there, because the Kaggle CLI cannot stop one; the job page says how to do that on kaggle.com.
 - **The network drops for a moment.** Failed heartbeats are simply tried again at the next interval. Other calls
   are retried 3 times after network errors or server errors (`5xx`), waiting 1, 2 and then 4 seconds. If the outage
   outlasts the lease, the server re-queues the job.
@@ -254,8 +255,9 @@ when the first one failed or was cancelled on Kaggle, or after it has gone back 
 download that fails is tried again every 20 seconds; after 45 failures in a row (15 minutes or more) the attempt ends
 with `kaggle_cli_failed`, and the next attempt picks the run up.
 
-**A failed run explains itself on the job page.** The job's log ends with the last 20 lines the run printed on Kaggle,
-so you rarely need to look at the notebook there.
+**The job page tells the rest.** After a failed run, the job's log shows the last 20 lines it printed on Kaggle, so you
+rarely need to look at the notebook there. After every run the worker asks Kaggle how much of the week's free GPU time
+is left (`kaggle quota`) and adds it to the log and the job's metrics (`free_gpu_hours_left`, `free_gpu_hours_used`).
 
 On Kaggle the script installs diffusers 0.43.0 with a constraint that keeps Kaggle's own torch, loads SDXL in fp16
 from `safetensors` files only, makes one image per scene, and writes `result.json` (or an error code: `out_of_memory`,

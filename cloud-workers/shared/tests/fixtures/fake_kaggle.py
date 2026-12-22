@@ -1,11 +1,12 @@
-"""A stand-in for the Kaggle CLI, for tests. Behaves like `kaggle kernels push/status/output`.
+"""A stand-in for the Kaggle CLI, for tests. Behaves like `kaggle kernels push/status/output`
+and `kaggle quota --csv`.
 
 State lives in the folder named by FAKE_KAGGLE_STATE; FAKE_KAGGLE_MODE picks a scenario:
 ok, signed_out, push_error, remote_oom, remote_failed, crash, stale, still_running (never
 done), flaky (the network fails now and then), nothing_left (failed, with nothing to
-download); for pose sheets also missing_pose (one figure fewer than asked for); for clips
-also one_lost (the second clip failed), stopped_early (only the first clip was finished) and
-bad_clip (not a video).
+download), no_quota (the free hours cannot be asked for); for pose sheets also missing_pose
+(one figure fewer than asked for); for clips also one_lost (the second clip failed),
+stopped_early (only the first clip was finished) and bad_clip (not a video).
 """
 
 import base64
@@ -54,6 +55,14 @@ def main(args: list[str]) -> int:
     if MODE == "signed_out":
         print("Authentication required to call the Kaggle API.")
         return 1
+    if args == ["quota", "--csv"]:
+        if MODE == "no_quota":
+            print("404 Client Error: Not Found", file=sys.stderr)
+            return 1
+        print("resource,used,remaining,total,refreshAt")
+        print("GPU,2.13h,27.87h,30.00h,2026-12-26T00:00:00+00:00")
+        print("TPU,0.00h,20.00h,20.00h,2026-12-26T00:00:00+00:00")
+        return 0
     state = load()
     command = args[:2]
     if command == ["kernels", "push"]:

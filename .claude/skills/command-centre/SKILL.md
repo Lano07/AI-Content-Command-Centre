@@ -122,7 +122,7 @@ has completed its editorial checklist in the dashboard.
 
 ```bash
 uv run accc jobs wait <job-id>      # returns when completed, failed, cancelled or blocked
-uv run accc jobs show <job-id>      # history, files, worker log tail
+uv run accc jobs show <job-id>      # history, files, measurements, the end of the worker's log
 uv run accc approvals list --status pending
 ```
 
@@ -130,7 +130,8 @@ uv run accc approvals list --status pending
   Approvals page ("Review results"). Summarise what was produced and what is waiting.
 - `failed`: report `error_code` and `error_message`. You may run
   `uv run accc jobs retry <job-id>` once for a transient error; otherwise explain.
-- Do not cancel jobs you did not create unless the operator asks.
+- Do not cancel jobs you did not create unless the operator asks. A cancelled job's run on
+  Kaggle goes on; its page in the dashboard says how the operator can stop it there.
 
 ## Never
 

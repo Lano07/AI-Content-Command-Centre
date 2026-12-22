@@ -105,12 +105,14 @@ def test_a_jobs_log_shows_why_it_failed(monkeypatch: pytest.MonkeyPatch) -> None
         "max_attempts": 3, "progress": 0.5, "progress_message": "", "events": [], "assets": [],
         "workflow_id": "video.wan-scenes@1", "provider_id": "kaggle-free",
         "error_code": "kaggle_run_failed", "error_message": "the Kaggle run failed: ValueError",
+        "metrics": {"minutes_on_kaggle": 12.4, "peak_gpu_memory_gb": None, "without_clip": []},
         "log_tail": '10:00:01 kaggle: error\n10:00:02 on Kaggle:   File "run.py", line 7',
     }  # fmt: skip
     client = SimpleNamespace(get=lambda path: job)
     monkeypatch.setattr("accc.cli.agent.api", lambda server: nullcontext(client))
     shown = runner.invoke(app, ["jobs", "show", "job_1"])
     assert shown.exit_code == 0, shown.output
+    assert "measured: minutes_on_kaggle=12.4\n" in shown.output
     assert shown.output.rstrip().endswith('on Kaggle:   File "run.py", line 7')
 
 

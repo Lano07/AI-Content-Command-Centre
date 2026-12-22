@@ -108,12 +108,13 @@ Then:
 
 Kaggle gives about 30 free GPU hours a week. Each job takes a few minutes to start (queue, set-up, model download),
 so put several scenes in one job. Pictures take seconds each and video clips take minutes, so clips use most of the
-time; the job page shows how many minutes a run took.
+time. A finished job's page shows how many minutes the run took and how many free hours are left this week.
 
 Leave the worker's window open while a job runs, and the laptop on its charger with the lid open. While it works, the
 worker asks Windows not to fall asleep (the screen may still turn off). If the laptop sleeps, the internet drops or you
 close the window anyway, no GPU time is lost: the run goes on at Kaggle, and when the worker is back the job picks up
-that same run.
+that same run. For the same reason, cancelling a job does not stop its run: the job page says how to stop it on
+kaggle.com.
 
 ### YouTube, for private uploads (optional; only you can connect your channel)
 

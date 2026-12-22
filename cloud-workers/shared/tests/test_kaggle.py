@@ -227,15 +227,25 @@ def test_a_failed_run_says_why_in_the_jobs_log(kaggle_ctx) -> None:  # type: ign
     ctx = kaggle_ctx("crash")  # stopped by Kaggle before it could report anything itself
     with pytest.raises(RetryableJobError, match="said last"):
         scene_images(ctx)
-    assert (
-        ctx.log_tail()
-        .splitlines()[-1]
-        .endswith("on Kaggle: Your notebook tried to allocate more memory than is available.")
-    )
+    log = ctx.log_tail()
+    assert "on Kaggle: Your notebook tried to allocate more memory than is available." in log
+    assert "27.9 of 30 free GPU hours" in log  # what it cost matters even more after a failure
     ctx = kaggle_ctx("remote_failed", attempt=2)
     with pytest.raises(RetryableJobError, match="ValueError: boom"):
         scene_images(ctx)
     assert 'on Kaggle:   File "run.py", line 7, in work' in ctx.log_tail()
+
+
+def test_the_job_tells_how_many_free_gpu_hours_are_left(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = kaggle_ctx("ok")
+    scene_images(ctx)
+    assert (ctx.metrics["free_gpu_hours_used"], ctx.metrics["free_gpu_hours_left"]) == (2.1, 27.9)
+    assert "27.9 of 30 free GPU hours left this week (2.1 used); new hours on 2026-12-26" in (
+        ctx.log_tail()
+    )
+    ctx = kaggle_ctx("no_quota")  # Kaggle does not say: the images count, not the hours
+    assert scene_images(ctx)
+    assert "free_gpu_hours_left" not in ctx.metrics and "free GPU hours" not in ctx.log_tail()
 
 
 def test_cancelling_stops_waiting_for_kaggle(kaggle_ctx, monkeypatch) -> None:  # type: ignore[no-untyped-def]

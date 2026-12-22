@@ -266,8 +266,21 @@ def launch(
     except JobError as error:
         if error.code not in NOT_THE_RUN:
             kaggle.forget()
+            _tell_free_hours(ctx, kaggle)
         raise
+    _tell_free_hours(ctx, kaggle)
     return result, output, version
+
+
+def _tell_free_hours(ctx: JobContext, kaggle: Kaggle) -> None:
+    """After a run, the operator sees how much of the week's free GPU time is left."""
+    if hours := kaggle.gpu_hours():
+        ctx.log(
+            f"kaggle: {hours['left']:g} of {hours['total']:g} free GPU hours left this week "
+            f"({hours['used']:g} used)"
+            + (f"; new hours on {hours['renewed']}" if hours["renewed"] else "")
+        )
+        ctx.metrics.update(free_gpu_hours_used=hours["used"], free_gpu_hours_left=hours["left"])
 
 
 def _checked_png(output: Path, name: object) -> Path:

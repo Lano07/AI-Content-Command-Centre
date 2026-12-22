@@ -17,6 +17,7 @@ import {
   Section,
 } from "../components/ui";
 import { asArray, asRecord, asText, formatBytes, formatDateTime, sentence, timeAgo } from "../lib/format";
+import { measurements } from "../lib/jobs";
 import { Link } from "../lib/router";
 import { jobPath, projectPath } from "../lib/routes";
 import { useResource } from "../lib/useResource";
@@ -168,7 +169,7 @@ function ApprovalDetails({
       );
     }
     case "accept_result": {
-      const metrics = Object.entries(asRecord(details.metrics));
+      const measured = measurements(asRecord(details.metrics));
       const assets = previewAssets(details.assets);
       const video = videoOf(assets);
       return (
@@ -187,10 +188,10 @@ function ApprovalDetails({
               page you can still keep a scene's picture, or make its clip again. Rejecting drops all of these clips.
             </Notice>
           ) : null}
-          {metrics.length > 0 ? (
+          {measured.length > 0 ? (
             <>
-              <h3>Metrics</h3>
-              <KeyValues items={metrics.map(([key, value]): [string, ReactNode] => [key, asText(value)])} />
+              <h3>Measurements</h3>
+              <KeyValues items={measured} />
             </>
           ) : null}
         </>
