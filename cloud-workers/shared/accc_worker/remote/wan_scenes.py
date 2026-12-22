@@ -829,8 +829,8 @@ def main() -> int:
     try:
         # Less memory lost to fragments; must be set before torch starts using the GPU.
         os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
-        # Download at full speed, without a second copy of the files in a cache.
-        os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
+        # Older download libraries keep a second copy of the files; the disk is too small for
+        # that. Their "high performance" mode stays off: its buffers can take 64 GB of memory.
         os.environ.setdefault("HF_XET_CHUNK_CACHE_SIZE_BYTES", "0")
         install()
         run()
