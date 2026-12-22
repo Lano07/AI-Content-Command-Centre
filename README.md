@@ -85,8 +85,11 @@ npm.cmd --prefix apps/dashboard run build
 uv run accc tools install
 ```
 
-Then start the server as usual. It upgrades your database first (after saving a backup in `data/backups/`), and
-your channels, projects and files stay as they are.
+Then start the server and the worker as usual. The server upgrades your database first (after saving a backup in
+`data/backups/`), and your channels, projects and files stay as they are.
+
+If an update changes what a provider does or what its terms say (Kaggle also makes video now), the provider is switched
+off until you have looked at it and switched it on again on the **Providers** page.
 
 ### Kaggle, for AI scene images (optional; only you can connect your account)
 
