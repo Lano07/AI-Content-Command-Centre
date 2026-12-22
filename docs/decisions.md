@@ -875,9 +875,15 @@ enough for about 30 GPU hours a week, and it must keep the look of the pictures 
 
 - An old major in oil paint slowly turned his head and looked at the viewer, as asked. Face, uniform and brush strokes
   stayed the same; only the hat changed shape a little. The first frame matches the picture (36 dB), and colour and
-  brightness stay steady. That was at the model's smallest length, 33 frames.
-- Kaggle's T4 works in half precision. The parts around the model give the same result there: frames differ by 0.02 of
-  255 on average, enlarging and smoothing by less than 0.01, and the reading of the texts by 0.2 to 0.5 per cent.
+  brightness stay steady.
+- Two emus went through the whole script, from picture to finished 1080x1920 clip. Asked only to run to the right, they
+  left the picture after a second and a half, and the model gave one of them a beak on its back. With the same picture
+  and starting noise, but told that "the camera follows them at the same speed, so both birds stay in the middle of the
+  picture", both stayed in view and kept their shape. The storyboard instructions now ask for that.
+- Kaggle's T4 works in half precision, which breaks above 65,504; the largest number inside the model was 1,208. The
+  parts around the model give the same result there: frames differ by 0.02 of 255 on average, enlarging and smoothing
+  by less than 0.01, and the reading of the texts by 0.2 to 0.5 per cent.
+- These clips had the model's smallest length, 33 frames (2 seconds).
 - Not known until the first run on a GPU: how many minutes a clip takes. The longest clip should need about 14 of the
   T4's 16 GB (worked out from the model's code); if it does not fit, the script makes a shorter one.
 
