@@ -245,6 +245,12 @@ def read_texts(folder: Path, texts: list[str], device: object, kind: object) -> 
     tokenizer = AutoTokenizer.from_pretrained(folder / "tokenizer")
     encoder = UMT5EncoderModel.from_pretrained(folder / "text_encoder", dtype=kind).to(device)
     encoder.eval()
+    # One layer per block makes numbers up to 362,000, too large for half precision, and this
+    # model caps such numbers without a word. transformers keeps those layers in full
+    # precision by itself; this makes sure of it.
+    for name, layer in encoder.named_modules():
+        if name.endswith(".wo"):
+            layer.float()
     read = []
     for text in texts:
         tokens = tokenizer(
