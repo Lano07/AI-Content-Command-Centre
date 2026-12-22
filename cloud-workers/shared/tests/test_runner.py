@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -83,6 +86,26 @@ def test_successful_job(make_manifest, tmp_path: Path) -> None:
     phases = [h[0] for h in transport.heartbeats]
     assert phases[0] == "running" and phases[-1] == "uploading"
     assert list(tmp_path.iterdir()) == []  # work folder cleaned up
+
+
+def test_windows_stays_awake_while_a_job_runs(
+    make_manifest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[int] = []
+
+    def handler(ctx: JobContext) -> list[ProducedFile]:
+        assert asked == [0x80000001]  # "keep the system running until I say otherwise"
+        raise RuntimeError("even when the job goes wrong")
+
+    transport = FakeTransport([make_manifest("mock.narration")])
+    worker = _worker(transport, tmp_path, handler_lookup=lambda engine, key: handler)
+    kernel32 = SimpleNamespace(SetThreadExecutionState=lambda flags: asked.append(flags.value))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert worker.run_once().status == "failed"
+    assert transport.failed[0]["message"] == "RuntimeError: even when the job goes wrong"
+    assert asked == [0x80000001, 0x80000000]  # and afterwards the laptop may sleep again
+    assert worker.run_once() is None and len(asked) == 2  # nothing is asked while waiting
 
 
 def test_no_job_waiting(tmp_path: Path) -> None:

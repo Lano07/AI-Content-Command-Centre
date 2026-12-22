@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import types
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ from typing import Any
 import pytest
 
 from accc_worker.context import JobContext
-from accc_worker.errors import FatalJobError
+from accc_worker.errors import FatalJobError, JobCancelled
 from accc_worker.handlers import get_handler
 from accc_worker.handlers.kaggle_clips import TEMPLATE, build_job, pack_pictures, scene_clips
 from accc_worker.kaggle import MAX_SCRIPT_BYTES, render_script, room_for_files
@@ -220,6 +221,7 @@ def clip_ctx(manifest_data, tmp_path, monkeypatch):  # type: ignore[no-untyped-d
         ffprobe=FFPROBE,
         kaggle_command=(sys.executable, str(FAKE)),
         kaggle_username="tester",
+        state_dir=tmp_path / "notes",
     )
     pictures = [tmp_path / f"picture-{n}.png" for n in (1, 2)]
     for number, picture in enumerate(pictures):
@@ -229,14 +231,16 @@ def clip_ctx(manifest_data, tmp_path, monkeypatch):  # type: ignore[no-untyped-d
             check=True,
         )  # fmt: skip
 
-    def make(mode: str = "ok", **params: Any) -> JobContext:
+    def make(mode: str = "ok", attempt: int = 1, **params: Any) -> JobContext:
         monkeypatch.setenv("FAKE_KAGGLE_MODE", mode)
-        data = manifest_data("video.wan-scenes", engine="diffusers", max_runtime_seconds=12600)
+        data = manifest_data(
+            "video.wan-scenes", engine="diffusers", attempt=attempt, max_runtime_seconds=12600
+        )
         data["provider_id"] = "kaggle-free"
         data["workflow"]["engine_config"] = WORKFLOW["engine_config"]
         data["parameters"] = {"motions": MOTIONS, "seconds": [2.5, 3.2], "seed": 7, **params}
         data["outputs"] = WORKFLOW["outputs"]
-        workdir = tmp_path / f"work-{mode}"
+        workdir = tmp_path / f"work-{mode}-{attempt}"
         workdir.mkdir()
         return JobContext(
             manifest=JobManifest.from_dict(data),
@@ -280,6 +284,18 @@ def test_pictures_come_back_as_clips(clip_ctx) -> None:  # type: ignore[no-untyp
     assert packed[:3] == packed[job["picture_bytes"][0] :][:3] == b"\xff\xd8\xff"  # JPEGs
     assert ctx.metrics["clips"] == 2 and ctx.metrics["without_clip"] == []
     assert ctx.metrics["minutes_on_kaggle"] == 25.0 and ctx.metrics["gpu"] == "2x Tesla T4"
+
+
+@needs_ffmpeg
+def test_an_interrupted_clip_job_costs_no_second_run(clip_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = clip_ctx("still_running")
+    threading.Timer(1.0, lambda: ctx.cancel("lease lost")).start()  # the laptop fell asleep
+    with pytest.raises(JobCancelled):
+        scene_clips(ctx)
+    files = scene_clips(clip_ctx("ok", attempt=2, seed=99))
+    assert [f.metadata["scene"] for f in files] == [1, 2]
+    assert [f.metadata["seed"] for f in files] == [7, 8]  # made by the first attempt's run
+    assert json.loads((clip_ctx.state / "state.json").read_text())["pushes"] == 1
 
 
 @needs_ffmpeg

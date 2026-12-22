@@ -1,9 +1,11 @@
 """A stand-in for the Kaggle CLI, for tests. Behaves like `kaggle kernels push/status/output`.
 
 State lives in the folder named by FAKE_KAGGLE_STATE; FAKE_KAGGLE_MODE picks a scenario:
-ok, signed_out, push_error, remote_oom, remote_failed, crash, stale; for pose sheets also
-missing_pose (one figure fewer than asked for); for clips also one_lost (the second clip
-failed), stopped_early (only the first clip was finished) and bad_clip (not a video).
+ok, signed_out, push_error, remote_oom, remote_failed, crash, stale, still_running (never
+done), flaky (the network fails now and then), nothing_left (failed, with nothing to
+download); for pose sheets also missing_pose (one figure fewer than asked for); for clips
+also one_lost (the second clip failed), stopped_early (only the first clip was finished) and
+bad_clip (not a video).
 """
 
 import base64
@@ -43,7 +45,9 @@ def load() -> dict:
 
 
 def save(state: dict) -> None:
-    (STATE / "state.json").write_text(json.dumps(state))
+    temporary = STATE / "state.tmp"  # the test may stop this program at any moment
+    temporary.write_text(json.dumps(state))
+    temporary.replace(STATE / "state.json")
 
 
 def main(args: list[str]) -> int:
@@ -60,6 +64,7 @@ def main(args: list[str]) -> int:
         state["job"] = json.loads(base64.b64decode(encoded))
         state["accelerator"] = args[args.index("--accelerator") + 1]
         state["polls"] = 0
+        state["pushes"] = state.get("pushes", 0) + 1
         save(state)
         if MODE == "push_error":
             print("Kernel push error: Notebook title is invalid")
@@ -71,9 +76,12 @@ def main(args: list[str]) -> int:
     if command == ["kernels", "status"]:
         state["polls"] = state.get("polls", 0) + 1
         save(state)
-        if state["polls"] < 3:
+        if MODE == "flaky" and state["polls"] % 2:
+            print("Failed to resolve 'www.kaggle.com'", file=sys.stderr)
+            return 1
+        if state["polls"] < 3 or MODE == "still_running":
             word = "QUEUED" if state["polls"] == 1 else "RUNNING"
-        elif MODE in ("remote_oom", "remote_failed", "crash", "stopped_early"):
+        elif MODE in ("remote_oom", "remote_failed", "crash", "stopped_early", "nothing_left"):
             word = "ERROR"
         else:
             word = "COMPLETE"
@@ -87,6 +95,9 @@ def main(args: list[str]) -> int:
         save(state)
         if MODE == "crash":
             return 0
+        if MODE == "nothing_left" or (MODE == "flaky" and state["outputs"] == 1):
+            print("404 Client Error: Not Found", file=sys.stderr)
+            return 1
         if MODE == "stale" and state["outputs"] < 3:
             result = {"job_id": "job_earlier", "attempt": 1, "ok": True, "files": []}
         elif MODE == "remote_oom":

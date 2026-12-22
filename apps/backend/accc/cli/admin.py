@@ -126,6 +126,8 @@ def worker(
     # Where the isolated tool environments and model files are (see `accc tools`).
     os.environ["ACCC_TOOLS_DIR"] = str(settings.tools_path)
     os.environ["ACCC_MODELS_DIR"] = str(settings.models_path)
+    # Notes that outlive a job: which Kaggle run belongs to it, so it is never started twice.
+    os.environ["ACCC_WORKER_STATE_DIR"] = str(settings.data_path / "worker")
     if settings.kaggle_username:
         os.environ["ACCC_KAGGLE_USERNAME"] = settings.kaggle_username
     args = [

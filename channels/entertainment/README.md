@@ -22,7 +22,7 @@ Start from [`profile.example.json`](profile.example.json).
 | `caption_style` | render | `pop` (bold, the spoken word lights up; default) or `classic` (plain white) |
 | `caption_highlight` | render | Colour of the spoken word in pop captions, `#RRGGBB` (default `#FFE500`, yellow) |
 | `caption_uppercase` | render | Pop captions in capitals (default `false`) |
-| `transition` | render | Between scenes: `fade` (default), `dip` (through black), `slide`, `zoom` or `cut` |
+| `transition` | render | Between scenes: `fade` (default), `dip` (through black), `slide`, `zoom` or `cut`. Straight cuts suit moving scenes (they look like film); fades suit still pictures |
 | `grade` | render | Colour look: `cinematic` (default), `warm`, `cool`, `vivid` or `none` |
 | `whoosh` | render | A soft sound at each scene change (default `true`) |
 | `whoosh_volume_db` | render | Its level below the voice, -40 to -6 dB (default -20) |

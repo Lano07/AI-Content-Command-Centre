@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from accc_worker.awake import keep_awake
 from accc_worker.context import JobContext
 from accc_worker.errors import (
     FatalJobError,
@@ -112,7 +113,8 @@ class Worker:
         manifest = self.transport.claim(self.worker_id, self.providers, self.engines)
         if manifest is None:
             return None
-        return self.process(manifest)
+        with keep_awake():
+            return self.process(manifest)
 
     def run(
         self,

@@ -854,6 +854,10 @@ enough for about 30 GPU hours a week, and it must keep the look of the pictures 
   would leave your pictures in a second place to clean up. Eight pictures at the model's size fit in Kaggle's 1 MB.
 - **A run is never repeated by itself.** Image jobs try again after a passing problem; a clip job may have used an hour
   of the week's GPU time, so you decide. A run that is cut short hands over the clips it finished.
+- **An interrupted job goes back to its own run.** A clip job lasts long enough for a laptop to fall asleep, and until
+  now the job's next attempt would have started a second run and ignored the first. The worker now writes down which
+  run belongs to which job and waits for that one (image jobs too), rides out network trouble, and asks Windows to stay
+  awake while a job runs.
 - **Clips are ingredients** (role `clips`), not finished videos: approving a clip job means you watched the clips. They
   need no editorial checklist and cannot be uploaded; only the finished video can.
 - **The still picture is always the way out.** Each scene plays its clip or shows its picture, as you choose; a scene

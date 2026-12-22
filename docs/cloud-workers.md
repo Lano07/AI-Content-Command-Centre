@@ -95,6 +95,9 @@ What happens when things go wrong:
 - **The network drops for a moment.** Failed heartbeats are simply tried again at the next interval. Other calls
   are retried 3 times after network errors or server errors (`5xx`), waiting 1, 2 and then 4 seconds. If the outage
   outlasts the lease, the server re-queues the job.
+- **The laptop would fall asleep.** While a job runs, the worker asks Windows to stay awake (`accc_worker/awake.py`;
+  the screen may still turn off). Closing the lid still puts the laptop to sleep, and on battery Windows may do so
+  after a while: the lease then expires, as above.
 - **The handler runs too long.** At `max_runtime_seconds` the worker stops it and reports `timeout`, which is not
   retried.
 - **A completion is sent twice** (for example after a lost answer). The second one gets the same answer, marked
@@ -243,6 +246,14 @@ Image jobs run on Kaggle's free GPUs while the worker on the Acer holds the leas
 5. The images, with their seeds, go back through the normal upload and checks; the job's metrics record the GPU,
    peak GPU memory and seconds per image.
 
+**An interrupted job goes back to its own run.** A run goes on at Kaggle when the laptop sleeps, the worker is closed or
+the network drops. The worker therefore writes down which run it started for which job
+(`data/worker/kaggle-<notebook>.json`: job, attempt, version and time, nothing secret). When the job gets its next
+attempt, it waits for that run, or downloads what it made, instead of pushing a second one. It starts a new run only
+when the first one failed or was cancelled on Kaggle, or after it has gone back to it three times. A status check or a
+download that fails is tried again every 20 seconds; after 45 failures in a row (15 minutes or more) the attempt ends
+with `kaggle_cli_failed`, and the next attempt picks the run up.
+
 On Kaggle the script installs diffusers 0.43.0 with a constraint that keeps Kaggle's own torch, loads SDXL in fp16
 from `safetensors` files only, makes one image per scene, and writes `result.json` (or an error code: `out_of_memory`,
 `no_gpu`, `no_internet`, `install_failed` or `failed`). Failure codes on the worker: `kaggle_not_signed_in`,
@@ -271,7 +282,8 @@ retried), and `kaggle_run_failed`, `kaggle_stale`, `kaggle_cli_failed`, `kaggle_
   short still hands over what it made. The job's log and metrics name the pictures without a clip.
 - **A download that breaks off goes on where it stopped** (up to three times, after 20, 60 and 180 seconds).
 - **A failed run is never repeated by itself**, because it may have used an hour of the week's GPU time: every failure
-  is final (`kaggle_no_space` when the model files did not fit the disk), and you decide whether to run it again.
+  of the run is final (`kaggle_no_space` when the model files did not fit the disk), and you decide whether to run it
+  again. An interruption on this side does not start a second run either: the job goes back to the first (see above).
 - Every clip is checked before it is handed in: an MP4 header, H.264, and its real length measured with ffprobe.
 
 The job's metrics tell what a run cost: `minutes_on_kaggle`, `seconds_per_clip`, the seconds of each step, the GPUs and

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -444,6 +445,50 @@ def test_scene_images_come_back_from_kaggle(
     assert pushed["metadata"]["is_private"] == "true"  # the notebook on Kaggle is private
     assert pushed["job"]["prompts"][0].startswith("a red fox at the treeline, ")
     # Decide its own review, so the tests that count the waiting approvals can run after it.
+    (review,) = centre.operator.get(
+        "/api/approvals", params={"subject_id": job["id"], "status": "pending"}
+    ).json()
+    centre.approve(review["id"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="sends Ctrl+C the way Linux and macOS do")
+def test_a_closed_worker_picks_its_kaggle_run_up_again(
+    centre: CommandCentre, project: dict[str, Any], tmp_path: Path
+) -> None:
+    env = kaggle_env(centre, tmp_path)
+    state = Path(env["FAKE_KAGGLE_STATE"]) / "state.json"
+    job = centre.cli_json(
+        "jobs", "create", "--project", project["id"], "--workflow", "image.sdxl-scenes",
+        "-p", 'scenes=["a red fox at the treeline"]', "-p", "seed=21",
+    )  # fmt: skip
+    centre.approve(job["approval_id"])
+    command = [sys.executable, "-m", "accc", "worker", "--exit-when-idle", "--poll-interval", "0.5"]
+
+    # The worker is closed (Ctrl+C) while Kaggle is still working on the images.
+    worker = subprocess.Popen(
+        command, env={**env, "FAKE_KAGGLE_MODE": "still_running"}, start_new_session=True
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if state.exists() and json.loads(state.read_text())["polls"] >= 2:
+                break
+            time.sleep(0.2)
+        worker.send_signal(signal.SIGINT)
+        worker.wait(timeout=30)
+    finally:
+        worker.kill()
+    assert centre.job(job["id"])["status"] == "queued"
+
+    # Started again, it waits for that run instead of paying for another one.
+    again = subprocess.run(
+        command, env=env, capture_output=True, text=True, timeout=120, check=False
+    )
+    assert again.returncode == 0, again.stdout + again.stderr
+    finished = centre.job(job["id"])
+    assert (finished["status"], finished["attempt"]) == ("completed", 2), finished
+    assert finished["assets"][0]["metadata"]["seed"] == 21
+    assert json.loads(state.read_text())["pushes"] == 1
     (review,) = centre.operator.get(
         "/api/approvals", params={"subject_id": job["id"], "status": "pending"}
     ).json()

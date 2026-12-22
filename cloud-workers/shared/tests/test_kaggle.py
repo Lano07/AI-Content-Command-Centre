@@ -22,7 +22,13 @@ import pytest
 from accc_worker.context import JobContext
 from accc_worker.errors import FatalJobError, JobCancelled, RetryableJobError
 from accc_worker.handlers.kaggle import TEMPLATE, build_job, scene_images
-from accc_worker.kaggle import kernel_metadata, parse_status, parse_version, render_script
+from accc_worker.kaggle import (
+    MAX_PICK_UPS,
+    kernel_metadata,
+    parse_status,
+    parse_version,
+    render_script,
+)
 from accc_worker.protocol import JobManifest
 from accc_worker.tools import ToolConfig, engine_problems
 
@@ -31,8 +37,11 @@ FAKE = Path(__file__).parent / "fixtures" / "fake_kaggle.py"
 WORKFLOW = json.loads((REPO / "workflows" / "image" / "sdxl-scenes.v1.json").read_text("utf-8"))
 
 
-def manifest(manifest_data, **params: Any) -> JobManifest:  # type: ignore[no-untyped-def]
-    data = manifest_data("image.sdxl-scenes", engine="diffusers")
+def manifest(  # type: ignore[no-untyped-def]
+    manifest_data, attempt: int = 1, job_id: str = "job_test", **params: Any
+) -> JobManifest:
+    data = manifest_data("image.sdxl-scenes", engine="diffusers", attempt=attempt)
+    data["job_id"] = job_id
     data["provider_id"] = "kaggle-free"
     data["workflow"]["engine_config"] = WORKFLOW["engine_config"]
     data["parameters"] = {"scenes": ["a fox at dawn", "fresh snow"], **params}
@@ -46,11 +55,15 @@ def kaggle_ctx(manifest_data, tmp_path, monkeypatch):  # type: ignore[no-untyped
     state.mkdir()
     monkeypatch.setenv("FAKE_KAGGLE_STATE", str(state))
     monkeypatch.setenv("ACCC_KAGGLE_POLL_SECONDS", "0.01")
-    tools = ToolConfig(kaggle_command=(sys.executable, str(FAKE)), kaggle_username="tester")
+    tools = ToolConfig(
+        kaggle_command=(sys.executable, str(FAKE)),
+        kaggle_username="tester",
+        state_dir=tmp_path / "notes",
+    )
 
     def make(mode: str = "ok", **params: Any) -> JobContext:
         monkeypatch.setenv("FAKE_KAGGLE_MODE", mode)
-        workdir = tmp_path / f"work-{mode}"
+        workdir = tmp_path / f"work-{len(list(tmp_path.glob('work-*')))}"
         workdir.mkdir()
         return JobContext(manifest=manifest(manifest_data, **params), workdir=workdir, tools=tools)
 
@@ -192,6 +205,7 @@ def test_an_earlier_runs_output_is_never_used(kaggle_ctx) -> None:  # type: igno
         ("remote_oom", FatalJobError, "kaggle_out_of_memory"),
         ("remote_failed", RetryableJobError, "kaggle_run_failed"),
         ("crash", RetryableJobError, "kaggle_run_failed"),
+        ("nothing_left", RetryableJobError, "kaggle_run_failed"),
     ],
 )
 def test_failures_are_explained(kaggle_ctx, mode: str, error: type, code: str) -> None:  # type: ignore[no-untyped-def]
@@ -206,6 +220,79 @@ def test_cancelling_stops_waiting_for_kaggle(kaggle_ctx, monkeypatch) -> None:  
     threading.Timer(0.5, lambda: ctx.cancel("cancelled by the command centre")).start()
     with pytest.raises(JobCancelled):
         scene_images(ctx)
+
+
+# -- interrupted: a closed worker window, a sleeping laptop, no network ----------------------------
+
+
+def interrupt(ctx: JobContext) -> None:
+    """The worker loses its job while the run is working on Kaggle."""
+    threading.Timer(0.5, lambda: ctx.cancel("lease lost")).start()
+    with pytest.raises(JobCancelled):
+        scene_images(ctx)
+
+
+def test_an_interrupted_job_picks_its_run_up_again(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    interrupt(kaggle_ctx("still_running", seed=5))
+    ctx = kaggle_ctx("ok", attempt=2)
+    files = scene_images(ctx)
+    assert [f.path.name for f in files] == ["scene_01.png", "scene_02.png"]
+    assert [f.metadata["seed"] for f in files] == [5, 6]  # the first attempt's own images
+    assert files[0].metadata["kaggle_version"] == 7
+    assert fake_state(kaggle_ctx)["pushes"] == 1  # no second run, no GPU time lost
+    assert "waiting for it instead of starting another" in ctx.log_tail()
+
+
+def test_another_job_starts_its_own_run(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    interrupt(kaggle_ctx("still_running"))
+    assert len(scene_images(kaggle_ctx("ok", job_id="job_other"))) == 2
+    assert fake_state(kaggle_ctx)["pushes"] == 2
+
+
+def test_a_failed_run_is_not_picked_up(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(RetryableJobError):
+        scene_images(kaggle_ctx("remote_failed"))
+    assert len(scene_images(kaggle_ctx("ok", attempt=2))) == 2
+    assert fake_state(kaggle_ctx)["pushes"] == 2
+
+
+def test_a_run_is_not_picked_up_for_ever(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    assert scene_images(kaggle_ctx("ok"))  # made, but (say) the upload always fails
+    for attempt in range(2, 2 + MAX_PICK_UPS):
+        assert scene_images(kaggle_ctx("ok", attempt=attempt))
+    assert fake_state(kaggle_ctx)["pushes"] == 1
+    assert scene_images(kaggle_ctx("ok", attempt=9))
+    assert fake_state(kaggle_ctx)["pushes"] == 2
+
+
+def test_a_moment_without_network_does_not_cost_the_run(kaggle_ctx) -> None:  # type: ignore[no-untyped-def]
+    ctx = kaggle_ctx("flaky")
+    assert len(scene_images(ctx)) == 2
+    state = fake_state(kaggle_ctx)
+    assert state["pushes"] == 1 and state["outputs"] == 2
+    assert "Failed to resolve 'www.kaggle.com' (trying again)" in ctx.log_tail()
+
+
+def test_a_long_outage_leaves_the_run_for_the_next_attempt(kaggle_ctx, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr("accc_worker.handlers.kaggle.TROUBLE_LIMIT", 1)
+    with pytest.raises(RetryableJobError) as info:
+        scene_images(kaggle_ctx("flaky"))
+    assert info.value.code == "kaggle_cli_failed"
+    assert len(scene_images(kaggle_ctx("ok", attempt=2))) == 2
+    assert fake_state(kaggle_ctx)["pushes"] == 1
+
+
+def test_notes_are_a_help_not_a_condition(kaggle_ctx, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "kaggle-accc-scene-images.json").write_text("not json", encoding="utf-8")
+    assert len(scene_images(kaggle_ctx("ok"))) == 2
+    (notes / "kaggle-accc-scene-images.json").unlink()
+    notes.rmdir()
+    notes.write_text("a file where the folder should be", encoding="utf-8")
+    ctx = kaggle_ctx("ok", attempt=2)
+    assert len(scene_images(ctx)) == 2
+    assert "could not write down which run this is" in ctx.log_tail()
 
 
 def test_missing_setup_is_explained(manifest_data, tmp_path) -> None:  # type: ignore[no-untyped-def]

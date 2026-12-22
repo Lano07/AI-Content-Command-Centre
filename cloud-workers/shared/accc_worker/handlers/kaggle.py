@@ -3,8 +3,9 @@
 Two jobs: scene images (``remote/sdxl_scenes.py``) and character pose sheets
 (``remote/character_sheet.py``, Milestone 5). The heavy work happens on Kaggle, in a
 private notebook run. This handler, on your computer, prepares that run, waits for it
-while the job's lease stays alive, and returns the images it made. See
-``accc_worker.kaggle``. Video clips are made the same way: ``handlers.kaggle_clips``.
+while the job's lease stays alive, and returns the images it made. If it is interrupted, the
+job's next attempt picks the same run up again. See ``accc_worker.kaggle``. Video clips are
+made the same way: ``handlers.kaggle_clips``.
 """
 
 from __future__ import annotations
@@ -36,6 +37,13 @@ SHEET_SIZES = {2: (1216, 832), 3: (1344, 768), 4: (1536, 640)}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 #: How many finished polls may still show an earlier run's output before giving up.
 STALE_LIMIT = 15
+#: How many calls in a row may fail (no network, Kaggle away) before giving up: 15 minutes or
+#: more. The run goes on at Kaggle meanwhile, and the job's next attempt picks it up.
+TROUBLE_LIMIT = 45
+#: The same, for downloading what a failed run left behind (there may be nothing to download).
+LEFTOVERS_LIMIT = 5
+#: Failures that say nothing about the run itself: it may still be working, or have finished.
+NOT_THE_RUN = {"kaggle_cli_failed", "kaggle_not_signed_in"}
 #: The sharpening pass redraws each image at the video's full size.
 SHARPEN_SIZE = (1080, 1920)
 PHONE_HINT = (
@@ -111,10 +119,26 @@ def wait_for_result(
     failure: type[JobError] = RetryableJobError if try_again else FatalJobError
     poll = float(os.environ.get("ACCC_KAGGLE_POLL_SECONDS", "20"))
     started = time.monotonic()
-    stale, last, checked = 0, "", 0
+    stale, last, checked, trouble = 0, "", 0, 0
     while True:
         ctx.sleep(poll)
-        status = kaggle.status()
+        status, folder = "", ctx.workdir / f"output-{checked + 1}"
+        try:
+            status = kaggle.status()
+            if status in {"complete", "error"}:
+                checked += 1
+                kaggle.output(folder)
+        except RetryableJobError as error:  # the run does not notice: ask again later
+            trouble += 1
+            if status == "error" and trouble >= LEFTOVERS_LIMIT:
+                raise failure(f"the Kaggle run failed: {error}", code="kaggle_run_failed") from None
+            if trouble >= TROUBLE_LIMIT:
+                raise
+            if trouble == 1:
+                ctx.log(f"{error} (trying again)")
+            ctx.progress(0.5, "Kaggle cannot be reached; trying again")
+            continue
+        trouble = 0
         if status != last:
             ctx.log(f"kaggle: {status}")
             last = status
@@ -125,9 +149,6 @@ def wait_for_result(
             continue
         if status == "cancelled":
             raise FatalJobError("the run was cancelled on Kaggle", code="kaggle_cancelled")
-        checked += 1
-        folder = ctx.workdir / f"output-{checked}"
-        kaggle.output(folder)
         result = _read_result(folder)
         ours = result is not None and (result.get("job_id"), result.get("attempt")) == (
             job["job_id"],
@@ -195,7 +216,10 @@ def launch(
     files: Sequence[bytes] = (),
     try_again: bool = True,
 ) -> tuple[dict[str, Any], Path, int | None]:
-    """Push ``template`` with ``job`` to Kaggle and wait: (result, output folder, version)."""
+    """Push ``template`` with ``job`` to Kaggle and wait: (result, output folder, version).
+
+    If an earlier attempt of this job was interrupted while its run was working on Kaggle,
+    this waits for that run instead of starting a second one."""
     tools = ctx.tools
     command, username = tools.kaggle_cli, tools.kaggle_username
     if command is None:
@@ -208,20 +232,32 @@ def launch(
         )
     config = ctx.manifest.workflow.engine_config
     slug = str(config.get("kernel_slug", default_slug))
-    accelerator = str(config.get("accelerator", "NvidiaTeslaT4"))
-    folder = ctx.workdir / "kernel"
-    folder.mkdir()
-    (folder / "run.py").write_text(
-        render_script(template.read_text(encoding="utf-8"), job, files), encoding="utf-8"
-    )
-    metadata = kernel_metadata(username, slug, accelerator)
-    (folder / "kernel-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-
     kaggle = Kaggle(ctx, command, username, slug)
-    ctx.progress(0.02, "sending the job to Kaggle")
-    version = kaggle.push(folder, accelerator, time_limit(ctx))
-    ctx.log(f"kaggle: pushed version {version or '?'} of {kaggle.kernel} (private)")
-    result, output = wait_for_result(ctx, kaggle, job, try_again=try_again)
+    if run := kaggle.pick_up():
+        version, job = run.get("version"), {**job, "attempt": run["attempt"]}
+        ctx.log(
+            f"kaggle: this job's run is already there (version {version or '?'}, started "
+            f"{run.get('started_at')}): waiting for it instead of starting another"
+        )
+    else:
+        accelerator = str(config.get("accelerator", "NvidiaTeslaT4"))
+        folder = ctx.workdir / "kernel"
+        folder.mkdir()
+        (folder / "run.py").write_text(
+            render_script(template.read_text(encoding="utf-8"), job, files), encoding="utf-8"
+        )
+        metadata = json.dumps(kernel_metadata(username, slug, accelerator), indent=2)
+        (folder / "kernel-metadata.json").write_text(metadata, encoding="utf-8")
+        ctx.progress(0.02, "sending the job to Kaggle")
+        version = kaggle.push(folder, accelerator, time_limit(ctx))
+        kaggle.remember(version)
+        ctx.log(f"kaggle: pushed version {version or '?'} of {kaggle.kernel} (private)")
+    try:
+        result, output = wait_for_result(ctx, kaggle, job, try_again=try_again)
+    except JobError as error:
+        if error.code not in NOT_THE_RUN:
+            kaggle.forget()
+        raise
     return result, output, version
 
 

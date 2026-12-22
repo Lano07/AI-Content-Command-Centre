@@ -9,6 +9,10 @@ The worker on your computer keeps the job's lease and does this:
 4. ``kaggle kernels output`` to download the results, using them only if ``result.json``
    belongs to this job and attempt.
 
+A run goes on at Kaggle when this computer sleeps or the worker is closed. ``Kaggle`` writes
+down which run belongs to which job, so the job's next attempt waits for that run instead of
+starting a second one, which would cost the free GPU time twice.
+
 The Kaggle credential is never read or passed on here: the Kaggle CLI finds it itself.
 """
 
@@ -17,7 +21,9 @@ from __future__ import annotations
 import base64
 import json
 import re
+import time
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +37,8 @@ FILES_PLACEHOLDER = "__ACCC_FILES__"
 #: Kaggle refuses a script of 1 MB or more; this leaves some room (ADR-037).
 MAX_SCRIPT_BYTES = 950_000
 _LINE = 120  # characters of base85 per line, so editors can still open the script
+#: How often a job goes back to a run it started, before it starts a new one after all.
+MAX_PICK_UPS = 3
 SIGN_IN_HINT = (
     "Kaggle is not signed in on this computer. Run the Kaggle CLI's `auth login` once "
     "(see `uv run accc tools check`), then retry the job"
@@ -117,6 +125,55 @@ class Kaggle:
         self.ctx = ctx
         self.command = list(command)
         self.kernel = kernel_id(username, slug)
+        folder = ctx.tools.state_dir
+        self._note = folder / f"kaggle-{slug}.json" if folder else None
+
+    # -- which run belongs to this job --------------------------------------------------------
+    def remember(self, version: int | None) -> None:
+        """Write down that the notebook's newest run was started for this job."""
+        self._write(
+            {
+                "kernel": self.kernel,
+                "job_id": self.ctx.manifest.job_id,
+                "attempt": self.ctx.manifest.attempt,
+                "version": version,
+                "started_at": time.strftime("%Y-%m-%d %H:%M"),
+                "picked_up": 0,
+            }
+        )
+
+    def pick_up(self) -> dict[str, Any] | None:
+        """The run that an earlier attempt of this job started, if there is one to wait for."""
+        try:
+            run = json.loads(self._note.read_text(encoding="utf-8")) if self._note else None
+            ours = run and (run["kernel"], run["job_id"]) == (
+                self.kernel,
+                self.ctx.manifest.job_id,
+            )
+            if not ours or int(run["picked_up"]) >= MAX_PICK_UPS:
+                return None
+            found = {**run, "attempt": int(run["attempt"]), "picked_up": int(run["picked_up"]) + 1}
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+        self._write(found)
+        return found
+
+    def forget(self) -> None:
+        """This job's run is of no use (it failed): the next attempt starts a new one."""
+        if self._note is not None:
+            with suppress(OSError):  # a note that stays is read once more, and fails again
+                self._note.unlink()
+
+    def _write(self, run: dict[str, Any]) -> None:
+        if self._note is None:
+            return
+        try:
+            self._note.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self._note.with_suffix(".tmp")
+            temporary.write_text(json.dumps(run, indent=2), encoding="utf-8")
+            temporary.replace(self._note)
+        except OSError as error:  # not worth failing the job for
+            self.ctx.log(f"kaggle: could not write down which run this is: {error}")
 
     def _run(self, label: str, *args: str) -> str:
         lines: list[str] = []

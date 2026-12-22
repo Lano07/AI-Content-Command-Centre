@@ -110,6 +110,11 @@ Kaggle gives about 30 free GPU hours a week. Each job takes a few minutes to sta
 so put several scenes in one job. Pictures take seconds each and video clips take minutes, so clips use most of the
 time; the job page shows how many minutes a run took.
 
+Leave the worker's window open while a job runs, and the laptop on its charger with the lid open. While it works, the
+worker asks Windows not to fall asleep (the screen may still turn off). If the laptop sleeps, the internet drops or you
+close the window anyway, no GPU time is lost: the run goes on at Kaggle, and when the worker is back the job picks up
+that same run.
+
 ### YouTube, for private uploads (optional; only you can connect your channel)
 
 Create your own free Google Cloud sign-in client (about 15 minutes), put its two values in `.env`, restart, and
