@@ -104,6 +104,11 @@ chosen picture becomes a short video clip, made by a video model on Kaggle's fre
    `uv run accc productions takes <production-id> --clip 4=still`. Two tries are enough;
    after that the still picture (with its camera move) is the better choice.
 
+**A Short whose video is already approved stays as it is.** Asked to bring such a Short to
+life, make a new version of it: have the storyboard-artist write a new storyboard version
+from the same script, with an `action` for every scene and scenes of 3 to 5 seconds. Once
+the operator approves it, produce it (new pictures), then make the clips as above.
+
 - Making clips is the operator's choice every time: never animate again on your own
   because a clip could be better. If they would rather not wait, render: scenes without a
   clip show their picture.

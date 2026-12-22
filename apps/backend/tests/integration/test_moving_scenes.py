@@ -284,6 +284,58 @@ def test_new_clips_after_a_rejected_video(flow) -> None:  # type: ignore[no-unty
     assert stage(flow, made)[0] == "ready_to_render"
 
 
+def finish(flow: Any, made: dict[str, Any]) -> str:
+    """Render, complete the checklist and approve the video; returns the video's id."""
+    production = flow.agent.post(f"{made['url']}/render", json={}).json()
+    approve_pending(flow)
+    run_fake_render(flow)
+    # The operator's review comes first: until then nothing changes behind the video.
+    waiting = flow.agent.post(f"{made['url']}/animate", json={"scenes": [1]})
+    assert refusal(waiting) == "busy" and "waits for your review" in waiting.text
+    assets = flow.agent.get("/api/assets", params={"job_id": production["render_job_id"]}).json()
+    video = next(asset["id"] for asset in assets if asset["role"] == "video")
+    url = f"/api/assets/{video}/editorial"
+    manual = [i["key"] for i in flow.agent.get(url).json()["items"] if i["kind"] == "manual"]
+    flow.operator.put(url, json={"answers": dict.fromkeys(manual, True), "synthetic_media": True})
+    assert approve_pending(flow) == 1
+    assert stage(flow, made)[0] == "done"
+    return video
+
+
+def test_a_finished_short_gets_a_second_version_that_moves(flow) -> None:  # type: ignore[no-untyped-def]
+    made = ready_production(flow, {"moving_scenes": False})
+    first = finish(flow, made)
+    refused = flow.agent.post(f"{made['url']}/animate", json={})
+    assert refusal(refused) == "finished" and "produce the storyboard again" in refused.text
+
+    # The same script, with scenes that say what moves.
+    scenes = [{**scene, "action": "The fox moves"} for scene in SCENES]
+    project_url = f"/api/projects/{made['project']['id']}"
+    board = flow.agent.post(f"{project_url}/storyboards", json={"scenes": scenes}).json()
+    assert board["version"] == 2
+    flow.approve(board["approval_id"])
+    production = flow.agent.post(
+        f"/api/storyboards/{board['id']}/produce", json={"images": "sdxl", "moving_scenes": True}
+    ).json()
+    approve_pending(flow)
+    run_fake_narration(flow, word_count=15, seconds=6.0)
+    run_fake_kaggle(flow, takes=2)
+    approve_pending(flow)
+    second = {**made, "production": production, "url": f"/api/productions/{production['id']}"}
+    assert stage(flow, second)[0] == "ready_to_animate"
+    animate(flow, second)
+    approve_pending(flow)
+    run_fake_clips(flow)
+    approve_pending(flow)
+    video = finish(flow, second)
+
+    # The first video is still there, approved, for whoever prefers it.
+    assert stage(flow, made)[0] == "superseded"
+    listed = flow.agent.get("/api/assets", params={"project_id": made["project"]["id"]}).json()
+    videos = {asset["id"]: asset["status"] for asset in listed if asset["role"] == "video"}
+    assert videos == {first: "approved", video: "approved"}
+
+
 def test_clips_are_ingredients_not_finished_videos(flow) -> None:  # type: ignore[no-untyped-def]
     made = animated_production(flow)
     clip = flow.agent.get(f"{made['url']}/takes").json()[0]["chosen_clip"]

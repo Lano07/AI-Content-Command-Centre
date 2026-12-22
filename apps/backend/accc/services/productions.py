@@ -395,10 +395,17 @@ def refuse_if_rendered(session: Session, production: Production, before: str) ->
         return
     if previous.status in ACTIVE:
         raise Conflict("a render of this production is already on its way", code="busy")
-    videos = _outputs_of(session, previous.id, FINISHED_VIDEO_ROLE)
-    if any(video.status != AssetStatus.REJECTED for video in videos):
+    statuses = {v.status for v in _outputs_of(session, previous.id, FINISHED_VIDEO_ROLE)}
+    if AssetStatus.APPROVED in statuses:
         raise Conflict(
-            f"this production already has a video; reject it before {before}", code="busy"
+            "this production's video is approved and stays as it is; for another version, "
+            "produce the storyboard again (or a new storyboard)",
+            code="finished",
+        )
+    if statuses - {AssetStatus.REJECTED}:
+        raise Conflict(
+            f"this production's video waits for your review; reject it before {before}",
+            code="busy",
         )
 
 
